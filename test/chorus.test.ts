@@ -134,6 +134,34 @@ test('accessInputSchema and operationInputFromAccess accept chorus operation pay
   if (pickedActivity.success) expect(pickedActivity.data.activity).toBe('start');
 });
 
+test('chorus.checkIn takes a running turn: its moment, the asks before it and its tool activity', () => {
+  const checkInInput = accessInputSchema.parse({
+    resourceId: uuid(),
+    moment: 'Writing a retry helper for the refresh call',
+    earlier: { messages: ['Add a distributed lock around token refresh'], dropped: 0 },
+    observations: [{ callIndex: 0, tool: 'Write', filePath: 'src/retry.ts', summary: 'new file' }],
+  });
+  const picked = operationInputFromAccess('chorus.checkIn', checkInInput);
+  expect(picked.success).toBe(true);
+  if (picked.success) {
+    expect(picked.data.earlier?.messages).toEqual(['Add a distributed lock around token refresh']);
+    expect(picked.data.observations).toHaveLength(1);
+  }
+
+  const momentOnly = operationInputFromAccess(
+    'chorus.checkIn',
+    accessInputSchema.parse({ resourceId: uuid(), moment: 'About to add a queue' }),
+  );
+  expect(momentOnly.success).toBe(true);
+
+  const noMoment = operationInputFromAccess(
+    'chorus.checkIn',
+    accessInputSchema.parse({ resourceId: uuid(), observations: [] }),
+  );
+  expect(noMoment.success).toBe(false);
+  expect(relayedOperationTimeoutMs['chorus.checkIn']).toBe(30_000);
+});
+
 test('chorus schemas bound domain ids, threadKnowledge size, deadlines, and outcomes', () => {
   const resourceId = uuid();
   expect(accessInputSchema.safeParse({ resourceId, domain: 'concurrency' }).success).toBe(true);
@@ -274,4 +302,59 @@ test('chorus.advise and chorus.projectActivity round-trip over InstallationSocke
     await responseTo(warmingFrame.requestId),
   );
   expect(warmingResponse.outcome).toEqual({ ok: false, refusal: 'chorus_warming' });
+});
+
+test('chorus.checkIn round-trips over InstallationSocket with the advice result', async () => {
+  const seen: { moment: string; calls: number }[] = [];
+  await connect({
+    'chorus.checkIn': (frame) => {
+      seen.push({ moment: frame.input.moment, calls: frame.input.observations?.length ?? 0 });
+      return relayedOperationResult({
+        rosterRevision: 'rev-1',
+        elapsedMs: 31,
+        contributions: [
+          {
+            callId: uuid(),
+            domain: 'http',
+            outcome: 'spoke',
+            snippets: ['Look over here: withRetry in packages/http/src/retry/'],
+            layers: ['region:http'],
+            confidence: 0.88,
+          },
+        ],
+      });
+    },
+  });
+
+  const frame = chorusRelayed();
+  sendHost({
+    type: 'operation.request',
+    ...frame,
+    operation: 'chorus.checkIn',
+    input: {
+      moment: 'Writing a retry helper for the refresh call',
+      observations: [
+        { callIndex: 0, tool: 'Write', filePath: 'src/retry.ts', summary: 'new file' },
+      ],
+    },
+  });
+  const response = operationResponseFrameSchema('chorus.checkIn').parse(
+    await responseTo(frame.requestId),
+  );
+  expect(response.outcome.ok).toBe(true);
+  if (response.outcome.ok)
+    expect(response.outcome.result.contributions[0]?.snippets[0]).toContain('withRetry');
+  expect(seen).toEqual([{ moment: 'Writing a retry helper for the refresh call', calls: 1 }]);
+
+  const unreadable = chorusRelayed();
+  sendHost({
+    type: 'operation.request',
+    ...unreadable,
+    operation: 'chorus.checkIn',
+    input: { moment: 'x', workSummary: 'not a check-in field' },
+  });
+  expect((await responseTo(unreadable.requestId)).outcome).toMatchObject({
+    ok: false,
+    refusal: 'invalid_request',
+  });
 });

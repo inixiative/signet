@@ -13,7 +13,7 @@ Each contract is one module per resource kind. It declares the operation enum, d
 | `archive.ts` | `archiveLibrary` | `documents.read`, `documents.search`, `sessions.write`, `sessions.delete` |
 | `github.ts` | `repository` | `commits.read`, `trees.read`, `blobs.read` (reads by object id) |
 | `threads.ts` | `conversation` | `thread.read`, `thread.prompt`, `thread.floor`, `prompt.resolve` (relayed; see below) |
-| `chorus.ts` | `chorus` | ten `chorus.*` operations (relayed; see below; no host serves them yet) |
+| `chorus.ts` | `chorus` | eleven `chorus.*` operations (relayed; see below; no host serves them yet) |
 
 Joining them:
 
@@ -80,9 +80,12 @@ Contracts only: Kingdom has the relay context for these, but no Chorus host serv
 | `chorus.consumed` | advise on a consumed work item | 60 s |
 | `chorus.milestone` | advise before a milestone call | 30 s |
 | `chorus.handBack` | advise on a turn's hand-back message | 60 s |
+| `chorus.checkIn` | check a running turn against what it was asked | 30 s |
 | `chorus.review` | review finished work and update thread knowledge | 60 s |
 | `chorus.conventions` | return domain conventions and instructions | 15 s |
 | `chorus.debugReason` | explain why a Warden decision answered as it did | 30 s |
 | `chorus.projectActivity` | start, touch, stop or report the status of its host | 15 s |
+
+`chorus.checkIn` is the one operation asked while a turn is still running. It has two callers and one shape: the agent itself, through a tool its harness offers, or the harness at an interval. `moment` is what the turn is doing now, `earlier` the asks it is working from, and `observations` its tool activity since the chorus was last asked. A harness that records tool activity fills `observations` itself, so the answer does not rest on the agent's own account of its work. It answers like `chorus.advise`.
 
 Inputs, results and refusals: `chorusInputSchemas`, `chorusResultSchemas`, `chorusRefusalSchema`, `chorusDeniedRefusals`. Size limits are exported beside them (`chorusMomentLimit`, `chorusContextLimit`, `chorusKnowledgeLimit`, `chorusAnswerTextLimit`, `chorusDomainCountLimit`, `chorusMaxDeadlineMs`).
