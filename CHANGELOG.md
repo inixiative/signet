@@ -2,6 +2,24 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.30.0 — `chorus.checkIn`: the chorus can be asked while a turn is still running
+
+Adds one operation to the `chorus.*` family (`src/chorus.ts`). Every other advice operation is asked
+at an edge of a turn (the user's message, a handoff, a milestone call, the hand-back), so a long
+turn could run from its first message to its first milestone without the chorus being asked.
+
+- **`chorus.checkIn`** takes `moment` (what the turn is doing now), and optionally `earlier` (the
+  asks it is working from) and `observations` (its tool activity since the chorus was last asked),
+  beside the fields every advice operation shares. It answers `chorusAdviceResultSchema` and waits
+  30 s, as `chorus.milestone` does, because the turn waits on it.
+- **Two callers, one shape:** the agent, through a tool its harness offers (pull), and the harness
+  at an interval (push). Its own operation, so it carries its own grant and meter
+  (`R-2026-11-18-20`).
+- Registered in `declaredOperationSchema`, `relayedOperationSchema` and the relayed context, refusal
+  and denied-refusal maps. No new exports. No host serves it yet.
+
+Consumers with a record keyed by every `ChorusOperation` or `RelayedOperation` need an entry for it.
+
 ## 0.28.1 — A readable README, and `execute` takes what a caller sends
 
 - The README is rewritten: what a Signet grants (integration data and tools, conversation seats,

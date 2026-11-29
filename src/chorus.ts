@@ -33,6 +33,8 @@ export const chorusThreadKnowledgeSchema = z
 /**
  * Every Chorus operation, one per kind of call so each carries its own Signet grant and meter
  * (R-2026-11-18-20). `chorus.conventions` moves `foundry_conventions` into Chorus (R-2026-11-19-03).
+ * `chorus.checkIn` is the one asked while a turn is still running: by the agent itself (a tool it
+ * calls) or by its harness at an interval, over the turn's tool activity so far.
  */
 export const chorusOperationSchema = z.enum([
   'chorus.advise',
@@ -41,6 +43,7 @@ export const chorusOperationSchema = z.enum([
   'chorus.consumed',
   'chorus.milestone',
   'chorus.handBack',
+  'chorus.checkIn',
   'chorus.review',
   'chorus.conventions',
   'chorus.debugReason',
@@ -55,6 +58,7 @@ export const chorusOperationNames: Record<ChorusOperation, string> = {
   'chorus.consumed': 'Ask the project chorus to advise on a consumed work item',
   'chorus.milestone': 'Ask the project chorus to advise before a milestone call',
   'chorus.handBack': 'Ask the project chorus to advise on a turn hand-back message',
+  'chorus.checkIn': 'Ask the project chorus to check a running turn against what it was asked',
   'chorus.review': 'Ask the project chorus for a post-work review and thread-knowledge updates',
   'chorus.conventions': 'Read domain conventions and instructions from the project chorus',
   'chorus.debugReason': 'Ask why a specific Warden decision answered as it did',
@@ -107,6 +111,11 @@ export const chorusInputSchemas = {
   'chorus.consumed': z.strictObject(sharedAdviceInput),
   'chorus.milestone': z.strictObject(sharedAdviceInput),
   'chorus.handBack': z.strictObject(sharedAdviceInput),
+  'chorus.checkIn': z.strictObject({
+    ...sharedAdviceInput,
+    earlier: chorusEarlierMessagesSchema.optional(),
+    observations: z.array(chorusToolObservationSchema).max(chorusDomainCountLimit).optional(),
+  }),
   'chorus.review': z.strictObject({
     sourceThreadId: foundryIdSchema.optional(),
     workSummary: z.string().min(1).max(chorusMomentLimit),
@@ -259,6 +268,7 @@ export const chorusResultSchemas = {
   'chorus.consumed': chorusAdviceResultSchema,
   'chorus.milestone': chorusAdviceResultSchema,
   'chorus.handBack': chorusAdviceResultSchema,
+  'chorus.checkIn': chorusAdviceResultSchema,
   'chorus.review': chorusReviewResultSchema,
   'chorus.conventions': chorusConventionsResultSchema,
   'chorus.debugReason': chorusDebugReasonResultSchema,
@@ -287,6 +297,7 @@ export const chorusOperationTimeoutMs: Record<ChorusOperation, number> = {
   'chorus.consumed': 60_000,
   'chorus.milestone': 30_000,
   'chorus.handBack': 60_000,
+  'chorus.checkIn': 30_000,
   'chorus.review': 60_000,
   'chorus.conventions': 15_000,
   'chorus.debugReason': 30_000,
