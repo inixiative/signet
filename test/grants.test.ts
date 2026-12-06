@@ -265,6 +265,37 @@ describe('what a party asks for', () => {
 });
 
 describe('the grant as a holder reads it', () => {
+  test("carries the integration's provider on resource and scope rows, and only there", () => {
+    const integrationId = Bun.randomUUIDv7();
+    const id = Bun.randomUUIDv7();
+    const resourceRow = {
+      id,
+      resourceModel: 'IntegrationResource',
+      integrationResourceId,
+      integrationId,
+      kind: 'repository',
+      full: true,
+    };
+    const scopeRow = {
+      id,
+      resourceModel: 'Integration',
+      integrationId,
+      kind: 'thread',
+      full: true,
+    };
+    expect(signetGrantSchema.parse({ ...resourceRow, provider: 'github' })).toMatchObject({
+      provider: 'github',
+    });
+    expect(signetGrantSchema.parse({ ...scopeRow, provider: 'foundry' })).toMatchObject({
+      provider: 'foundry',
+    });
+    expect(signetGrantSchema.parse(resourceRow)).not.toHaveProperty('provider');
+    expect(signetGrantSchema.safeParse({ ...scopeRow, provider: '' }).success).toBe(false);
+    expect(
+      signetGrantSchema.parse({ id, resourceModel: 'Project', projectId, provider: 'github' }),
+    ).not.toHaveProperty('provider');
+  });
+
   test('carries the resource kind and the integration the resource is on', () => {
     const integrationId = Bun.randomUUIDv7();
     const row = {

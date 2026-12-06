@@ -2,6 +2,16 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.31.0 — A holder's grant names the integration's provider
+
+`signetGrantSchema`'s integration-resource and integration-scope rows gain an optional `provider`:
+the catalog provider of the integration the row is on, sent when the integration has one. A holder
+who is not in that integration's owner cannot read the integration itself (R-2026-11-21-19), so
+until now a Signet on someone else's integration told its holder an id and nothing about what it
+was. Aron, 2026-11-29: "If you're granted access to something, you should probably know what the
+thing is that you're granted access to." KCP uses it to serve held Signets on integrations of owners
+the holder is not in, which it lost when Kingdom retired `GET /me/overview` (Kingdom #384).
+
 ## 0.30.0 — `chorus.checkIn`: the chorus can be asked while a turn is still running
 
 Adds one operation to the `chorus.*` family (`src/chorus.ts`). Every other advice operation is asked
