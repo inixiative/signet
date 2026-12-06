@@ -133,14 +133,17 @@ export type IntegrationScopeGrant = z.infer<typeof integrationScopeGrantSchema>;
 export type ProjectGrant = z.infer<typeof projectGrantSchema>;
 
 /**
- * A grant as a holder reads it: the stored row, plus the resource's `kind` and the `integrationId`
- * of the integration the resource is on. `externalId`, the provider's own id for the resource, is
+ * A grant as a holder reads it: the stored row, plus the resource's `kind`, the `integrationId`
+ * of the integration the resource is on, and that integration's catalog `provider` when it has one
+ * (a holder who is not in the integration's owner cannot read the integration, and still needs to
+ * know what it was granted). `externalId`, the provider's own id for the resource, is
  * sent only where the holder acts by it (a conversation's thread id, which its stream opens by);
  * Kingdom keeps every other provider id to itself. A Signet reaches resources on any number of integrations, so each row names
  * its own. `id` is the row's own id, which a request to remove it names. Read paths stay loose (a
  * field a newer Kingdom adds is dropped, not fatal).
  */
 const heldRow = { id: z.uuid() };
+const heldProvider = { provider: z.string().min(1).max(80).optional() };
 export const signetGrantSchema = z.discriminatedUnion('resourceModel', [
   z
     .object({
@@ -149,9 +152,10 @@ export const signetGrantSchema = z.discriminatedUnion('resourceModel', [
       kind: z.string().min(1).max(80),
       externalId: z.string().min(1).max(256).optional(),
       integrationId: z.uuid(),
+      ...heldProvider,
     })
     .superRefine(fullOrOperations),
-  z.object({ ...heldRow, ...integrationScopeShape }).superRefine(fullOrOperations),
+  z.object({ ...heldRow, ...integrationScopeShape, ...heldProvider }).superRefine(fullOrOperations),
   z.object({ ...heldRow, ...projectGrantSchema.shape }),
 ]);
 export type SignetGrant = z.infer<typeof signetGrantSchema>;
