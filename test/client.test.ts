@@ -3,6 +3,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  bootstrapInfrastructureResource,
   collectSignet,
   generateSignetKey,
   installationInquiries,
@@ -71,6 +72,18 @@ beforeAll(() => {
         return ok({ nonce: value, expiresAt: new Date().toISOString() });
       }
       try {
+        if (action === 'bootstrapInfrastructureResource') {
+          await verify(request, action);
+          if (body.bootstrapToken !== 'single-use-bootstrap-token')
+            return new Response(null, { status: 403 });
+          return ok({
+            ...credentials(5),
+            signetId,
+            installationId,
+            infrastructureResourceId: uuid(),
+            renewalCredential: token('signet_renew_'),
+          });
+        }
         if (action === 'registerInstallation') {
           await verify(request, action);
           return ok({ installationId });
@@ -170,6 +183,25 @@ describe('proofs', () => {
 });
 
 describe('pairing and presentation', () => {
+  test('bootstraps an infrastructure resource with a proof from its own key', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'signet-resource-'));
+    const keyFile = join(dir, 'installation-key.json');
+    await writePrivateJson(keyFile, generateSignetKey());
+    const result = await bootstrapInfrastructureResource(
+      url,
+      keyFile,
+      'single-use-bootstrap-token',
+    );
+    expect(result.installationId).toBe(installationId);
+    expect(result.signet.signetId).toBe(signetId);
+    const file = join(dir, 'signet.json');
+    await saveCollectedSignet(file, url, keyFile, result.signet);
+    expect((await SignetClient.fromFile(file)).signetId).toBe(signetId);
+    await expect(
+      bootstrapInfrastructureResource(url, keyFile, 'spent-bootstrap-token'),
+    ).rejects.toThrow();
+  });
+
   test('registers, asks, waits for approval, then renews and executes with DPoP', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'signet-'));
     const keyFile = join(directory, 'key.json');

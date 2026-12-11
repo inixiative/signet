@@ -89,3 +89,9 @@ WebSocket); `ViewerRelay` turns Kingdom's `viewer.*` frames into those calls and
 `viewerHostFrameSchema` and `viewerKingdomFrameSchema` are every viewer frame in each direction;
 `viewerBodyChunkBytes`, `viewerMaxRequestBodyBytes` and `viewerMaxSocketMessageChars` are the limits
 both sides hold. `InstallationSocket.serveViewer(serving)` is the owner's switch.
+
+## Infrastructure
+
+| Verb | Name | What it does |
+| --- | --- | --- |
+| bootstrap | `bootstrapInfrastructureResource` | Enroll a server with its installation key and a single-use Kingdom token. |

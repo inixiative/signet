@@ -2,6 +2,10 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.32.0 — Bootstrap an infrastructure resource
+
+`bootstrapInfrastructureResource` exchanges the single-use token with a proof from the installation key. It returns the two resource identifiers separately so `saveCollectedSignet` receives only the delivered Signet.
+
 ## 0.31.0 — A holder's grant names the integration's provider
 
 `signetGrantSchema`'s integration-resource and integration-scope rows gain an optional `provider`:

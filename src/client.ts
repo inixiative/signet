@@ -271,6 +271,29 @@ async function keyPost<T>(
   );
 }
 
+export async function bootstrapInfrastructureResource(
+  url: string,
+  keyFile: string,
+  bootstrapToken: string,
+  options: SignetRequestOptions = {},
+) {
+  if (bootstrapToken.trim().length < 16 || bootstrapToken.length > 256)
+    throw Error('Infrastructure bootstrap token is required');
+  const { installationId, infrastructureResourceId, ...signet } = await keyPost(
+    url,
+    keyFile,
+    'bootstrapInfrastructureResource',
+    { bootstrapToken },
+    deliveredSignetSchema.extend({
+      installationId: z.uuid(),
+      infrastructureResourceId: z.uuid(),
+      lifecycle: z.literal('ongoing'),
+    }),
+    options,
+  );
+  return { installationId, infrastructureResourceId, signet };
+}
+
 /** Make this installation known to Kingdom. Idempotent for the same key. */
 export const registerInstallation = (
   url: string,
