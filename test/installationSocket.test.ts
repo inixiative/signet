@@ -205,8 +205,6 @@ test('reconnects when pings go unanswered and immediately replaces the socket af
     },
     pingMs: 30,
     pongTimeoutMs: 40,
-    livenessCheckMs: 20,
-    suspendReconnectMs: 30_000,
     now: () => clock,
     retryBaseMs: 20,
     pollMs: 10_000,

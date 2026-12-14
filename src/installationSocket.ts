@@ -90,11 +90,7 @@ export type InstallationSocketOptions = {
   pingMs?: number;
   /** How long to wait for a `pong` (or any server frame) after a ping before reconnecting. */
   pongTimeoutMs?: number;
-  /** How often to check for process suspension / wall-clock jumps while connected. */
-  livenessCheckMs?: number;
-  /** Wall-clock gap above which a suspended VM's socket is immediately replaced. */
-  suspendReconnectMs?: number;
-  /** Clock source for liveness/lease checks (injectable for tests). */
+  /** Clock source for liveness and lease checks (injectable for tests). */
   now?: () => number;
   pollMs?: number;
   retryBaseMs?: number;
@@ -159,7 +155,9 @@ export class InstallationSocket {
       openWindowMs: options.openWindowMs,
       maxQueuedFrames: options.maxQueuedFrames,
       // Reconnecting authenticates afresh, and `up()` then reopens everything held.
-      onPresentationExpired: () => this.socket?.close(),
+      onPresentationExpired: () => {
+        if (this.socket) this.dropDeadSocket(this.socket);
+      },
     });
     this.viewer = options.viewer
       ? new ViewerRelay(
@@ -328,7 +326,8 @@ export class InstallationSocket {
           this.authenticated = true;
           this.attempts = 0;
           this.stopPolling();
-          const livenessMs = this.options.livenessCheckMs ?? 2_000;
+          const pongMs = this.options.pongTimeoutMs ?? 5_000;
+          const livenessMs = Math.min(2_000, Math.max(20, Math.floor(pongMs / 2)));
           this.lastTickAt = this.now();
           this.pingTimer ??= setInterval(
             () => this.sendPing(socket),
@@ -352,14 +351,14 @@ export class InstallationSocket {
           await this.options.onSnapshot(parseInstallationSnapshot(frame));
           return;
         case 'installationRejected':
-          socket.close();
+          this.dropDeadSocket(socket);
           return;
         case 'installationRevoked':
           this.close();
           this.options.onRevoked?.();
           return;
         case 'reconnect':
-          socket.close();
+          this.dropDeadSocket(socket);
           return;
         case 'operation.request':
           // Only an authenticated Installation socket carries relayed calls and conversation frames.
@@ -380,7 +379,7 @@ export class InstallationSocket {
       }
     } catch (error) {
       this.options.onError?.(error);
-      if (frame.type === 'connected') socket.close();
+      if (frame.type === 'connected') this.dropDeadSocket(socket);
     }
   }
 
@@ -393,7 +392,7 @@ export class InstallationSocket {
       }
       case 'thread.lease': {
         const { subscriptionIds } = threadLeaseFrameSchema.parse(frame);
-        const leaseUntil = Date.now() + this.leaseMs();
+        const leaseUntil = this.now() + this.leaseMs();
         for (const id of subscriptionIds) {
           const subscription = this.subscriptions.get(id);
           if (subscription) subscription.leaseUntil = leaseUntil;
@@ -459,7 +458,7 @@ export class InstallationSocket {
       acceptedRevision: frame.acceptedRevision,
       member: frame.member,
       permissions: frame.permissions,
-      leaseUntil: Date.now() + this.leaseMs(),
+      leaseUntil: this.now() + this.leaseMs(),
       sentSeq: null,
       seq: 0,
       held: [],
@@ -534,7 +533,7 @@ export class InstallationSocket {
   }
 
   private expireLeases() {
-    const now = Date.now();
+    const now = this.now();
     for (const subscription of [...this.subscriptions.values()])
       if (subscription.leaseUntil <= now)
         this.endSubscription(subscription.subscriptionId, 'lease');
@@ -558,8 +557,12 @@ export class InstallationSocket {
 
   private sendOn(socket: WebSocket, frame: Record<string, unknown>) {
     if (socket !== this.socket || socket.readyState !== OPEN) return false;
-    socket.send(JSON.stringify(frame));
-    return true;
+    try {
+      socket.send(JSON.stringify(frame));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private now() {
@@ -572,6 +575,10 @@ export class InstallationSocket {
     this.pongTimer = null;
   }
 
+  private suspendReconnectMs(livenessMs = 2_000) {
+    return Math.max(30_000, livenessMs * 3);
+  }
+
   private sendPing(socket: WebSocket) {
     if (socket !== this.socket || !this.authenticated) return;
     if (!this.sendOn(socket, { action: 'ping', sessionCount: this.options.sessionCount?.() })) {
@@ -581,7 +588,8 @@ export class InstallationSocket {
     if (!this.pongTimer) {
       this.pongTimer = setTimeout(() => {
         this.pongTimer = null;
-        this.dropDeadSocket(socket);
+        const suspended = this.now() - this.lastTickAt >= this.suspendReconnectMs();
+        this.dropDeadSocket(socket, suspended);
       }, this.options.pongTimeoutMs ?? 5_000);
     }
   }
@@ -591,8 +599,7 @@ export class InstallationSocket {
     const now = this.now();
     const gap = now - this.lastTickAt;
     this.lastTickAt = now;
-    const suspendMs = this.options.suspendReconnectMs ?? 30_000;
-    if (gap >= suspendMs) {
+    if (gap >= this.suspendReconnectMs(livenessMs)) {
       // Process was frozen (e.g. Firecracker VM suspend/resume); replace the half-open socket now.
       this.dropDeadSocket(socket, true);
       return;
@@ -634,6 +641,7 @@ export class InstallationSocket {
     this.viewer?.down();
     if (this.stopped) return;
     this.options.onDisconnected?.();
+    if (this.stopped || this.socket || this.retryTimer) return;
     if (!this.polling) void this.poll();
     if (immediate) {
       this.attempts = 0;
