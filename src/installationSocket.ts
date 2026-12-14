@@ -88,6 +88,14 @@ export type InstallationSocketOptions = {
   /** Hold event channels of the Signets this installation holds (their `eventChannels`). */
   eventStreams?: EventStreamHandlers;
   pingMs?: number;
+  /** How long to wait for a `pong` (or any server frame) after a ping before reconnecting. */
+  pongTimeoutMs?: number;
+  /** How often to check for process suspension / wall-clock jumps while connected. */
+  livenessCheckMs?: number;
+  /** Wall-clock gap above which a suspended VM's socket is immediately replaced. */
+  suspendReconnectMs?: number;
+  /** Clock source for liveness/lease checks (injectable for tests). */
+  now?: () => number;
   pollMs?: number;
   retryBaseMs?: number;
   /** Stream opens sent per window, for each kind of stream (`DataStreamOptions`). */
@@ -130,10 +138,13 @@ export class InstallationSocket {
   private stopped = false;
   private attempts = 0;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  private livenessTimer: ReturnType<typeof setInterval> | null = null;
   private leaseTimer: ReturnType<typeof setInterval> | null = null;
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private authTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastTickAt = 0;
   private authenticated = false;
   private polling = false;
   private pollGeneration = 0;
@@ -272,9 +283,13 @@ export class InstallationSocket {
     const Socket = this.options.WebSocket ?? WebSocket;
     const socket = new Socket(kingdomUrl(this.options.url).replace(/^http/, 'ws'));
     this.socket = socket;
+    this.authTimer = setTimeout(
+      () => this.dropDeadSocket(socket),
+      this.options.authTimeoutMs ?? 10_000,
+    );
     socket.onmessage = (event) => void this.receive(socket, String(event.data));
     socket.onclose = () => this.disconnected(socket);
-    socket.onerror = () => socket.close();
+    socket.onerror = () => this.dropDeadSocket(socket);
   }
 
   private async receive(socket: WebSocket, raw: string) {
@@ -285,6 +300,7 @@ export class InstallationSocket {
       return;
     }
     if (socket !== this.socket || typeof json !== 'object' || json === null) return;
+    this.clearPongTimer();
     if (this.streams.receive(json as Record<string, unknown>)) return;
     const parsed = frameSchema.safeParse(json);
     if (!parsed.success) return;
@@ -292,7 +308,11 @@ export class InstallationSocket {
     try {
       switch (frame.type) {
         case 'connected':
-          this.authTimer = setTimeout(() => socket.close(), this.options.authTimeoutMs ?? 10_000);
+          if (this.authTimer) clearTimeout(this.authTimer);
+          this.authTimer = setTimeout(
+            () => this.dropDeadSocket(socket),
+            this.options.authTimeoutMs ?? 10_000,
+          );
           this.sendOn(socket, {
             action: 'authenticateInstallation',
             proof: await signetProof(
@@ -302,15 +322,21 @@ export class InstallationSocket {
             ),
           });
           return;
-        case 'installation':
+        case 'installation': {
           if (this.authTimer) clearTimeout(this.authTimer);
           this.authTimer = null;
           this.authenticated = true;
           this.attempts = 0;
           this.stopPolling();
+          const livenessMs = this.options.livenessCheckMs ?? 2_000;
+          this.lastTickAt = this.now();
           this.pingTimer ??= setInterval(
-            () => this.send({ action: 'ping', sessionCount: this.options.sessionCount?.() }),
+            () => this.sendPing(socket),
             this.options.pingMs ?? 20_000,
+          );
+          this.livenessTimer ??= setInterval(
+            () => this.checkLiveness(socket, livenessMs),
+            livenessMs,
           );
           this.leaseTimer ??= setInterval(
             () => this.expireLeases(),
@@ -318,6 +344,9 @@ export class InstallationSocket {
           );
           this.viewer?.announce();
           this.streams.up();
+          return;
+        }
+        case 'pong':
           return;
         case 'installation.snapshot':
           await this.options.onSnapshot(parseInstallationSnapshot(frame));
@@ -533,7 +562,60 @@ export class InstallationSocket {
     return true;
   }
 
-  private disconnected(socket: WebSocket) {
+  private now() {
+    return this.options.now ? this.options.now() : Date.now();
+  }
+
+  private clearPongTimer() {
+    if (!this.pongTimer) return;
+    clearTimeout(this.pongTimer);
+    this.pongTimer = null;
+  }
+
+  private sendPing(socket: WebSocket) {
+    if (socket !== this.socket || !this.authenticated) return;
+    if (!this.sendOn(socket, { action: 'ping', sessionCount: this.options.sessionCount?.() })) {
+      this.dropDeadSocket(socket);
+      return;
+    }
+    if (!this.pongTimer) {
+      this.pongTimer = setTimeout(() => {
+        this.pongTimer = null;
+        this.dropDeadSocket(socket);
+      }, this.options.pongTimeoutMs ?? 5_000);
+    }
+  }
+
+  private checkLiveness(socket: WebSocket, livenessMs: number) {
+    if (socket !== this.socket || !this.authenticated) return;
+    const now = this.now();
+    const gap = now - this.lastTickAt;
+    this.lastTickAt = now;
+    const suspendMs = this.options.suspendReconnectMs ?? 30_000;
+    if (gap >= suspendMs) {
+      // Process was frozen (e.g. Firecracker VM suspend/resume); replace the half-open socket now.
+      this.dropDeadSocket(socket, true);
+      return;
+    }
+    if (gap >= Math.max(livenessMs * 3, 5_000)) {
+      this.sendPing(socket);
+    }
+  }
+
+  private dropDeadSocket(socket: WebSocket, immediate = false) {
+    if (socket !== this.socket) return;
+    socket.onmessage = null;
+    socket.onclose = null;
+    socket.onerror = null;
+    try {
+      socket.close();
+    } catch {
+      // Ignore errors closing an already dead transport.
+    }
+    this.disconnected(socket, immediate);
+  }
+
+  private disconnected(socket: WebSocket, immediate = false) {
     if (socket !== this.socket) return;
     this.socket = null;
     this.authenticated = false;
@@ -541,6 +623,9 @@ export class InstallationSocket {
     this.authTimer = null;
     if (this.pingTimer) clearInterval(this.pingTimer);
     this.pingTimer = null;
+    this.clearPongTimer();
+    if (this.livenessTimer) clearInterval(this.livenessTimer);
+    this.livenessTimer = null;
     if (this.leaseTimer) clearInterval(this.leaseTimer);
     this.leaseTimer = null;
     // Kingdom re-subscribes members after a reconnect; nothing pushes into a dead line meanwhile.
@@ -550,6 +635,11 @@ export class InstallationSocket {
     if (this.stopped) return;
     this.options.onDisconnected?.();
     if (!this.polling) void this.poll();
+    if (immediate) {
+      this.attempts = 0;
+      this.retryTimer = setTimeout(() => this.connect(), 0);
+      return;
+    }
     const base = this.options.retryBaseMs ?? 1_000;
     const delay = Math.min(base * 2 ** this.attempts++, this.options.retryMaxMs ?? 30_000);
     this.retryTimer = setTimeout(() => this.connect(), delay);
@@ -588,9 +678,12 @@ export class InstallationSocket {
     if (this.authTimer) clearTimeout(this.authTimer);
     this.authTimer = null;
     if (this.pingTimer) clearInterval(this.pingTimer);
+    this.clearPongTimer();
+    if (this.livenessTimer) clearInterval(this.livenessTimer);
     if (this.leaseTimer) clearInterval(this.leaseTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.pingTimer = null;
+    this.livenessTimer = null;
     this.leaseTimer = null;
     this.retryTimer = null;
   }

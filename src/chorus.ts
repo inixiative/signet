@@ -312,5 +312,5 @@ export const chorusOperationTimeoutMs: Record<ChorusOperation, number> = {
   'chorus.review': 60_000,
   'chorus.conventions': 15_000,
   'chorus.debugReason': 30_000,
-  'chorus.projectActivity': 15_000,
+  'chorus.projectActivity': 45_000,
 };

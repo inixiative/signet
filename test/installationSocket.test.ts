@@ -30,6 +30,7 @@ const empty = { pending: null, declinedAt: null, inquiries: [], hostedSignetRequ
 const frames: Record<string, unknown>[] = [];
 const sockets = new Set<ServerWebSocket<unknown>>();
 const polls: string[] = [];
+let answerPings = true;
 let server: ReturnType<typeof Bun.serve>;
 let url: string;
 let keyFile: string;
@@ -67,6 +68,10 @@ beforeAll(async () => {
       async message(ws, raw) {
         const frame = JSON.parse(String(raw));
         frames.push(frame);
+        if (frame.action === 'ping') {
+          if (answerPings) ws.send(JSON.stringify({ type: 'pong' }));
+          return;
+        }
         if (frame.action !== 'authenticateInstallation') return;
         const proof = await verifySignetProof({
           proof: frame.proof,
@@ -184,4 +189,52 @@ test('serves its viewer over the socket: says so on connect, answers a forwarded
   );
   socket.close();
   await waitFor(() => sockets.size === 0);
+});
+
+test('reconnects when pings go unanswered and immediately replaces the socket after a suspend clock jump', async () => {
+  frames.length = 0;
+  let disconnects = 0;
+  let clock = 1_000_000;
+  answerPings = false;
+  const socket = new InstallationSocket({
+    url,
+    keyFile,
+    onSnapshot: () => {},
+    onDisconnected: () => {
+      disconnects += 1;
+    },
+    pingMs: 30,
+    pongTimeoutMs: 40,
+    livenessCheckMs: 20,
+    suspendReconnectMs: 30_000,
+    now: () => clock,
+    retryBaseMs: 20,
+    pollMs: 10_000,
+  });
+  try {
+    socket.start();
+    await waitFor(() => socket.connected);
+    await waitFor(() => disconnects >= 1);
+    answerPings = true;
+    await waitFor(
+      () =>
+        socket.connected &&
+        frames.filter((f) => f.action === 'authenticateInstallation').length >= 2,
+    );
+
+    const beforeJumpAuths = frames.filter((f) => f.action === 'authenticateInstallation').length;
+    const beforeJumpDisconnects = disconnects;
+    // Simulate a 2-hour Fly Firecracker VM suspend/resume jump.
+    clock += 2 * 60 * 60 * 1_000;
+    await waitFor(
+      () =>
+        disconnects > beforeJumpDisconnects &&
+        frames.filter((f) => f.action === 'authenticateInstallation').length > beforeJumpAuths &&
+        socket.connected,
+    );
+  } finally {
+    answerPings = true;
+    socket.close();
+    await waitFor(() => sockets.size === 0);
+  }
 });
