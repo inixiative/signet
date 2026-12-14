@@ -2,6 +2,12 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.33.0 — Delegate subscription tasks to a native installation
+
+The subscription.use relay carries a run binding and one document review, edit verification,
+region mapping or Warden check. The host receives a project, model, effort and deadline from
+Kingdom. Task inputs have no credential or model fields. Model preferences now share one schema across all three services.
+
 ## 0.32.0 — Bootstrap an infrastructure resource
 
 `bootstrapInfrastructureResource` exchanges the single-use token with a proof from the installation key. It returns the two resource identifiers separately so `saveCollectedSignet` receives only the delivered Signet.

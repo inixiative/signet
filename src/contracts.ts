@@ -1,3 +1,12 @@
+import {
+  subscriptionContextSchema,
+  subscriptionInputSchema,
+  subscriptionOperationSchema,
+  subscriptionResultSchema,
+} from './subscription';
+
+export * from './subscription';
+
 import { z } from 'zod';
 import {
   archiveDocumentIdSchema,
@@ -489,6 +498,7 @@ export type SignetHolder = z.infer<typeof signetHolderSchema>;
 
 /** Operation-specific fields; Kingdom validates each against the operation it names. */
 export const accessInputSchema = z.strictObject({
+  ...subscriptionInputSchema.partial().shape,
   resourceId: z.uuid(),
   documentId: archiveDocumentIdSchema.optional(),
   fields: z.array(archiveFieldSchema).min(1).max(5).optional(),
@@ -543,11 +553,12 @@ export const accessResultSchema = z.object({ executionId: z.uuid(), result: z.un
 
 /**
  * Every operation a contract in this package declares (`threads.ts`, `chorus.ts`, `archive.ts`,
- * `github.ts`), and the input each takes. Kingdom's `access/execute` check, its catalog and its
+ * `github.ts`, `subscription.ts`), and the input each takes. Kingdom's `access/execute` check, its catalog and its
  * dispatch read these, so a new operation is added here and nowhere else. Operation names are
  * unique across contracts.
  */
 export const declaredOperationSchema = z.enum([
+  ...subscriptionOperationSchema.options,
   ...threadOperationSchema.options,
   ...chorusOperationSchema.options,
   ...archiveOperationSchema.options,
@@ -555,6 +566,7 @@ export const declaredOperationSchema = z.enum([
 ]);
 export type DeclaredOperation = z.infer<typeof declaredOperationSchema>;
 export const operationInputSchemas = {
+  'subscription.use': subscriptionInputSchema,
   ...threadInputSchemas,
   ...chorusInputSchemas,
   ...archiveInputSchemas,
@@ -595,6 +607,7 @@ export const operationInputFromAccess = <O extends DeclaredOperation>(
  * live view of a thread and is admitted as `thread.read`.
  */
 export const relayedOperationSchema = z.enum([
+  ...subscriptionOperationSchema.options,
   ...threadOperationSchema.options,
   'thread.subscribe',
   ...chorusOperationSchema.options,
@@ -603,6 +616,7 @@ export type RelayedOperation = z.infer<typeof relayedOperationSchema>;
 
 /** The `input` each relayed operation's request carries: a declared operation's own input. */
 export const relayedOperationInputSchemas = {
+  'subscription.use': subscriptionInputSchema,
   ...threadInputSchemas,
   'thread.subscribe': z.strictObject({}),
   ...chorusInputSchemas,
@@ -613,6 +627,7 @@ export type RelayedOperationInput<O extends RelayedOperation> = z.infer<
 
 /** The fields each relayed operation's request carries beside the common ones, flat on the frame. */
 export const relayedOperationContextSchemas = {
+  'subscription.use': subscriptionContextSchema,
   'thread.read': threadOperationContextSchema,
   'thread.prompt': threadOperationContextSchema,
   'thread.floor': threadOperationContextSchema,
@@ -636,6 +651,7 @@ export type RelayedOperationContext<O extends RelayedOperation> = z.infer<
 
 /** What the host answers each relayed operation with. */
 export const relayedOperationResultSchemas = {
+  'subscription.use': subscriptionResultSchema,
   ...threadResultSchemas,
   ...chorusResultSchemas,
 } as const satisfies Record<RelayedOperation, z.ZodType>;
@@ -653,6 +669,11 @@ export type RelayedOperationCommonRefusal = (typeof relayedOperationCommonRefusa
 
 /** Why the host may refuse each relayed operation; each includes `relayedOperationCommonRefusals`. */
 export const relayedOperationRefusals = {
+  'subscription.use': z.enum([
+    ...relayedOperationCommonRefusals,
+    'needs_login',
+    'unsupported_model',
+  ]),
   'thread.read': threadRefusalSchema,
   'thread.prompt': threadRefusalSchema,
   'thread.floor': threadRefusalSchema,
@@ -682,6 +703,7 @@ export type RelayedOperationRefusalCode<O extends RelayedOperation = RelayedOper
  * other refusal is `failed`.
  */
 export const relayedOperationDeniedRefusals = {
+  'subscription.use': ['needs_login', 'unsupported_model'],
   'thread.read': threadDeniedRefusals,
   'thread.prompt': threadDeniedRefusals,
   'thread.floor': threadDeniedRefusals,
@@ -706,6 +728,7 @@ export const relayedOperationDeniedRefusals = {
  * the host has no deadline of its own.
  */
 export const relayedOperationTimeoutMs: Record<RelayedOperation, number> = {
+  'subscription.use': 120000,
   'thread.read': 15_000,
   'thread.prompt': 15_000,
   'thread.floor': 15_000,

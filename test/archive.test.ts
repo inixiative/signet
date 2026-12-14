@@ -25,6 +25,8 @@ import {
   operationInputFromAccess,
   operationInputKeys,
   operationInputSchemas,
+  subscriptionOperationNames,
+  subscriptionOperationSchema,
   threadOperationNames,
   threadOperationSchema,
 } from '../src';
@@ -54,6 +56,7 @@ describe('the Archive operation contract', () => {
       chorusOperationSchema.options,
       archiveOperationSchema.options,
       githubOperationSchema.options,
+      subscriptionOperationSchema.options,
     ];
     const all = groups.flat();
     expect(new Set(all).size).toBe(all.length);
@@ -63,6 +66,7 @@ describe('the Archive operation contract', () => {
       ...chorusOperationNames,
       ...archiveOperationNames,
       ...githubOperationNames,
+      ...subscriptionOperationNames,
     };
     for (const operation of declaredOperationSchema.options) {
       expect(names[operation]).toBeDefined();
