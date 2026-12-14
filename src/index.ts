@@ -15,6 +15,7 @@ export * from './holders';
 export * from './installation';
 export * from './installationPairing';
 export * from './installationSocket';
+export * from './projectRun';
 export * from './proof';
 export * from './signetSocket';
 export * from './threadStreams';

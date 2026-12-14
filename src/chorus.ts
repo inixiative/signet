@@ -206,14 +206,25 @@ export const chorusGuardFindingSchema = z.object({
 });
 export type ChorusGuardFinding = z.infer<typeof chorusGuardFindingSchema>;
 
-export const chorusGuardResultSchema = z.object({
-  rosterRevision: z.string().min(1).max(128),
-  findings: z.array(chorusGuardFindingSchema).max(500),
-  checkedDomains: z.array(chorusDomainIdSchema).max(500),
-  skippedDomains: z.array(chorusDomainIdSchema).max(500),
-  elapsedMs: z.number().int().min(0),
-  usage: chorusUsageSchema.optional(),
-});
+export const chorusGuardResultSchema = z
+  .object({
+    rosterRevision: z.string().min(1).max(128),
+    findings: z.array(chorusGuardFindingSchema).max(500),
+    checkedDomains: z.array(chorusDomainIdSchema).max(500),
+    /** Only an L1 screen sends this list, including an empty list when every answer is negative. */
+    pendingDomains: z.array(chorusDomainIdSchema).max(chorusDomainCountLimit).optional(),
+    skippedDomains: z.array(chorusDomainIdSchema).max(500),
+    elapsedMs: z.number().int().min(0),
+    usage: chorusUsageSchema.optional(),
+  })
+  .refine(({ checkedDomains, skippedDomains, pendingDomains, findings }) => {
+    const domains = [...checkedDomains, ...skippedDomains, ...(pendingDomains ?? [])];
+    return (
+      new Set(domains).size === domains.length &&
+      (!pendingDomains || !findings.length) &&
+      findings.every((finding) => checkedDomains.includes(finding.domain))
+    );
+  });
 export type ChorusGuardResult = z.infer<typeof chorusGuardResultSchema>;
 
 export const chorusReviewResultSchema = z.object({

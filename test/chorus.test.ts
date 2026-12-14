@@ -358,3 +358,23 @@ test('chorus.checkIn round-trips over InstallationSocket with the advice result'
     refusal: 'invalid_request',
   });
 });
+
+test('guard screens keep pending domains separate from checked and skipped ones', () => {
+  const schema = operationResponseFrameSchema('chorus.guard');
+  const result = {
+    rosterRevision: 'r1',
+    checkedDomains: ['email'],
+    pendingDomains: ['concurrency'],
+    skippedDomains: ['audit'],
+    findings: [],
+    elapsedMs: 1,
+  };
+  const response = (pendingDomains: string[]) => ({
+    action: 'operation.response',
+    requestId: uuid(),
+    outcome: relayedOperationResult({ ...result, pendingDomains }),
+  });
+  expect(schema.parse(response(result.pendingDomains)).outcome).toMatchObject({ result });
+  for (const overlap of ['email', 'audit'])
+    expect(schema.safeParse(response([overlap])).success).toBe(false);
+});
