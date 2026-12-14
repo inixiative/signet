@@ -2,6 +2,12 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.34.0 — Separate completed screens from pending confirmations
+
+Deploy Kingdom before Chorus. A new screen sends negatives in `checkedDomains` and positives in `pendingDomains`. An older relay could mistake the negatives for the confirmation queue. Updated relays reject an old screen that lacks the queue.
+
+Project workers now share run resolution, binding validation, credential renewal, subscription release and revocation. The gateway route is shared with Kingdom.
+
 ## 0.33.0 — Delegate subscription tasks to a native installation
 
 The subscription.use relay carries a run binding and one document review, edit verification,

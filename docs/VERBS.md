@@ -49,6 +49,8 @@ built per operation or per answer, so the verb column names what they make.
 | — (noun: an outcome) | `relayedOperationResult` | — | A host's answer to a relayed operation: `{ ok: true, result }`. |
 | — (noun: an outcome) | `relayedOperationRefusal` | — | A host's refusal of a relayed operation: `{ ok: false, refusal, message? }`, the message cut to 500 characters. |
 
+`resolveProjectRun` selects a project account and validates the returned binding. Only an explicit capacity refusal advances to another choice. Use `renew` for the gateway, `releaseSubscription` for a local login, and `revoke` to end the run. `runGatewayPath` computes the route shared by Kingdom and these clients.
+
 `subscriptionPath` identifies the subscription endpoint for a runtime. `modelPreferencesSchema` validates an ordered list of `modelPreferenceSchema` choices across integration accounts. `subscriptionInputSchema` pairs a binding with a bounded `subscriptionTaskSchema` payload. Kingdom fills `subscriptionContextSchema` and the installation answers with `subscriptionResultSchema`.
 
 Nouns: `relayedOperationSchema` is every operation Kingdom relays (`RelayedOperation`);
