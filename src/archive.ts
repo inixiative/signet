@@ -30,6 +30,10 @@ export const archiveFieldSchema = z.enum([
   'revision',
   'digest',
   'references',
+  'source',
+  'sourceId',
+  'sessionId',
+  'lineage',
 ]);
 export type ArchiveField = z.infer<typeof archiveFieldSchema>;
 
