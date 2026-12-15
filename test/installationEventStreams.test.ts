@@ -6,15 +6,14 @@ import type { ServerWebSocket } from 'bun';
 import {
   type AccessEventsAppend,
   accessEventsStreamName,
-  accessThreadStreamName,
   type EventStreamGap,
   type EventStreamKey,
   generateSignetKey,
   InstallationSocket,
-  type ThreadEntry,
   writePrivateJson,
 } from '../src';
 import { eventIdOf, eventNameOf } from './eventNames';
+import { type TestStreamEntry, testStreamFamily, testStreamName } from './testStreamFamily';
 
 const uuid = () => Bun.randomUUIDv7();
 const T1 = 'thread_0199f0aa-0000-7000-8000-000000000001';
@@ -51,11 +50,8 @@ const opened = (stream: string, seq: number) => {
 };
 const appended = (stream: string, seq: number, payload: unknown) =>
   toHolder({ category: 'data', action: 'append', stream, seq, type: 'append', payload });
-const entry = (journalSeq: number): ThreadEntry => ({
+const entry = (journalSeq: number): TestStreamEntry => ({
   journalSeq,
-  at: new Date().toISOString(),
-  kind: 'post',
-  member: { kind: 'signet', id: uuid() },
   text: `entry ${journalSeq}`,
 });
 
@@ -171,57 +167,57 @@ test('an Installation holds the channels of Signets it holds, keyed by Signet an
   expect(sent('open', accessEventsStreamName(second))).toBe(1);
 });
 
-test('an Installation reopens its channels after its socket drops, beside its thread views', async () => {
+test('an Installation reopens its channels after its socket drops, beside attached data streams', async () => {
   const events: string[] = [];
   const views: number[] = [];
   const entries: number[] = [];
   const held = { signetId: uuid(), resourceId: uuid() };
-  const member = { signetId: uuid(), threadId: T1 };
+  const member = { signetId: uuid(), itemId: T1 };
   socket = new InstallationSocket({
     url,
     keyFile,
     retryBaseMs: 20,
     pollMs: 60_000,
     onSnapshot: () => {},
-    threadStreams: {
-      onSnapshot: (_stream, view) => void views.push(view.journalSeq),
-      onEntry: (_stream, received) => void entries.push(received.journalSeq),
-    },
     eventStreams: { onEvent: (_held, event) => void events.push(eventNameOf(event)) },
   });
-  socket.openThread(member);
+  const items = socket.attachDataStreams(testStreamFamily, {
+    onSnapshot: (_stream, view) => void views.push(view.journalSeq),
+    onAppend: (_stream, received) => void entries.push(received.journalSeq),
+  });
+  items.open(member);
   socket.openEventChannel(held);
   socket.start();
   const channel = accessEventsStreamName(held);
-  const thread = accessThreadStreamName(member);
-  await waitFor(() => sent('open', channel) === 1 && sent('open', thread) === 1);
+  const item = testStreamName(member);
+  await waitFor(() => sent('open', channel) === 1 && sent('open', item) === 1);
   toHolder({
     category: 'data',
     action: 'snapshot',
-    stream: thread,
+    stream: item,
     seq: 1,
-    payload: { data: { journalSeq: 4, entries: [entry(4)], truncated: false } },
+    payload: { data: { journalSeq: 4, entries: [entry(4)] } },
   });
   opened(channel, seeded);
   appended(channel, seeded + 1, append('before-the-drop'));
   await waitFor(() => views.length === 1 && events.length === 1);
 
-  // The thread view resyncs on a jump; the channel beside it delivers.
+  // The resync stream reopens on a jump; the channel beside it delivers.
   toHolder({
     category: 'data',
     action: 'append',
-    stream: thread,
+    stream: item,
     seq: 3,
     type: 'append',
     payload: entry(6),
   });
   appended(channel, seeded + 3, append('jumped'));
-  await waitFor(() => sent('open', thread) === 2 && events.length === 2);
+  await waitFor(() => sent('open', item) === 2 && events.length === 2);
   expect(entries).toEqual([]);
   expect(sent('open', channel)).toBe(1);
 
   kingdom?.close();
-  await waitFor(() => sent('open', channel) === 2 && sent('open', thread) === 3, 5000);
+  await waitFor(() => sent('open', channel) === 2 && sent('open', item) === 3, 5000);
   opened(channel, seeded + 9);
   appended(channel, seeded + 10, append('after-the-drop'));
   await waitFor(() => events.length === 3);

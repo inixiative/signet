@@ -2,7 +2,6 @@ import { validateRule } from '@inixiative/json-rules';
 import { z } from 'zod';
 import { lensNarrowingSchema } from './lens';
 import { operationPickSchema, resolvedOperationsSchema } from './operations';
-import { conversationResourceKind, threadIdSchema } from './threads';
 
 /**
  * What a Signet revision grants, one row per resource (Aron, 2026-11-01). False polymorphism on
@@ -13,7 +12,7 @@ import { conversationResourceKind, threadIdSchema } from './threads';
 export const grantResourceModelSchema = z.enum(['IntegrationResource', 'Project']);
 export type GrantResourceModel = z.infer<typeof grantResourceModelSchema>;
 
-/** The most characters a `where` may take as JSON, the size of a thread's text. */
+/** The most characters a `where` may take as JSON. */
 export const grantWhereLimit = 16_000;
 
 /** Whether a condition holds, at any depth, an `all` or `any` that is empty or lists a bare `true` or `false`. */
@@ -80,11 +79,9 @@ const integrationResourceShape = {
   ...grantedShape,
 };
 /**
- * A row over a scope, not one resource (Aron, 2026-11-14: "Most of this should just happen at the
- * individual conversation level… but if you want to, you can do project-scoped, the whole Foundry,
- * or the whole integration level"): every resource of `kind` on the integration, now and later, or
- * with `projectId` only those in that Kingdom Project. Which scope a row names is what was granted,
- * never something a reader may assume.
+ * A row over a scope, not one resource: every resource of `kind` on the integration, now and later,
+ * or with `projectId` only those in that Kingdom Project. Which scope a row names is what was
+ * granted, never something a reader may assume.
  */
 const integrationScopeShape = {
   resourceModel: z.literal('Integration'),
@@ -137,8 +134,7 @@ export type ProjectGrant = z.infer<typeof projectGrantSchema>;
  * of the integration the resource is on, and that integration's catalog `provider` when it has one
  * (a holder who is not in the integration's owner cannot read the integration, and still needs to
  * know what it was granted). `externalId`, the provider's own id for the resource, is
- * sent only where the holder acts by it (a conversation's thread id, which its stream opens by);
- * Kingdom keeps every other provider id to itself. A Signet reaches resources on any number of integrations, so each row names
+ * sent only where the holder acts by it; Kingdom keeps every other provider id to itself. A Signet reaches resources on any number of integrations, so each row names
  * its own. `id` is the row's own id, which a request to remove it names. Read paths stay loose (a
  * field a newer Kingdom adds is dropped, not fatal).
  */
@@ -198,25 +194,13 @@ export const registeredResourceKindSchema = z.strictObject(askedByKind);
 /**
  * A resource asked for by kind on an existing integration, when the asker does not know its id.
  * `externalId` names one resource of that kind; without it the ask reaches every resource of the
- * kind on the integration. A conversation is always asked for one at a time: a party asking to join
- * names the Foundry's `integrationId`, the `conversation` kind and the thread's id as `externalId`.
- * Kingdom resolves the ask to resource ids before anyone reviews it.
+ * kind on the integration. Kingdom resolves the ask to resource ids before anyone reviews it.
  */
-export const requestedResourceKindSchema = z
-  .strictObject({
-    ...askedByKind,
-    integrationId: z.uuid(),
-    externalId: z.string().min(1).max(256).optional(),
-  })
-  .superRefine((ask, context) => {
-    if (ask.resourceKind !== conversationResourceKind) return;
-    if (!threadIdSchema.safeParse(ask.externalId).success)
-      context.addIssue({
-        code: 'custom',
-        path: ['externalId'],
-        message: 'A conversation is asked for by its thread id',
-      });
-  });
+export const requestedResourceKindSchema = z.strictObject({
+  ...askedByKind,
+  integrationId: z.uuid(),
+  externalId: z.string().min(1).max(256).optional(),
+});
 /** What a registering Installation may ask for: resources by id or by kind. */
 export const registeredResourceSchema = z.union([
   signetResourceSchema,

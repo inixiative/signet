@@ -50,9 +50,8 @@ export const integrationEventSchema = z.strictObject({
 export type IntegrationEvent = z.infer<typeof integrationEventSchema>;
 
 /**
- * The integration itself as a model: account-level events that belong to no repository, channel or
- * team (a person's mentions, review requests and assignments from GitHub's notifications, a Slack DM)
- * hang off it. Each integration that receives events has one `account` resource.
+ * The integration itself as a model: account-level events that belong to no sub-resource hang off
+ * it. Each integration that receives events has one `account` resource.
  */
 export const accountResourceKind = 'account';
 
@@ -90,7 +89,7 @@ export const accessEventsAppendSchema = z.strictObject({
 export type AccessEventsAppend = z.infer<typeof accessEventsAppendSchema>;
 
 /**
- * A channel's live stream is a Kingdom data stream, like a thread's (`accessThread`): its family is
+ * A channel's live stream is a Kingdom data stream: its family is
  * the operationId of Kingdom's snapshot route `GET /api/v1/access/events/{resourceId}/{signetId}`,
  * and its name that route's channel key (path fields sorted). The snapshot is always empty: there is
  * no backlog. Each append's payload is one `AccessEventsAppend`.

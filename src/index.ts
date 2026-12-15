@@ -3,8 +3,13 @@ export * from './contracts';
 export {
   closeIsReopened,
   type DataStreamCloseReason,
+  type DataStreamFamily,
   type DataStreamGap,
+  type DataStreamHandlers,
   type DataStreamOptions,
+  DataStreams,
+  type DataStreamWireCloseReason,
+  dataStreamWireCloseReasonSchema,
   type ReopenedCloseReason,
   reopenedCloseReasons,
 } from './dataStreams';
@@ -15,8 +20,6 @@ export * from './holders';
 export * from './installation';
 export * from './installationPairing';
 export * from './installationSocket';
-export * from './projectRun';
 export * from './proof';
 export * from './signetSocket';
-export * from './threadStreams';
 export * from './viewerRelay';

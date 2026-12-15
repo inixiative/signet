@@ -24,8 +24,8 @@ import { z } from 'zod';
  * sub-operation, generated from the operations catalog, the same shape as a Prisma map, nesting
  * included. Grant lenses narrow it."; 2026-11-15: "It's just a lens."). Kingdom generates the base
  * from its catalog: its anchor is the kind's operations, each dotted segment of an operation a
- * relation, and each operation a list of the rows it reads (an Archive document, a thread, a
- * repository call, an integration event). Every operation's branch is on before the first lens; a
+ * relation, and each operation a list of the rows it reads (a resource's documents, calls, or
+ * integration events). Every operation's branch is on before the first lens; a
  * lens filters and trims what an operation returns, narrowing the row shapes with `mapDefaults`
  * (every branch of a row model) or one branch through `root.relations`, and never says which
  * operations a grant holds (its actions do). A row stores only its own

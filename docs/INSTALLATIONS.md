@@ -2,7 +2,7 @@
 
 How a holder gets a Signet, keeps its credential files current, and calls with it. There are two kinds of holder:
 
-- an **Installation**: a Foundry, Archive, Oracle or Chorus on a machine (`installationKindSchema`), known to Kingdom by its key. It holds Signets granted to the integration it became when it paired.
+- an **Installation**: an installed agent or service on a machine (`installationKindSchema` accepts any lowercase kind string; Kingdom and `@inixiative/integrations` define the concrete kinds), known to Kingdom by its key. It holds Signets granted to the integration it became when it paired.
 - a **person or their agent**, acting as themselves with a Kingdom API token plus a proof from its own key.
 
 ## Pairing an installation
@@ -49,8 +49,8 @@ It never deletes a file. A Signet missing from a snapshot (a paused integration)
 
 - proves the key and receives a snapshot of the installation's inquiries and Signets on connect and on every change (`onSnapshot`);
 - keeps the installation's integrations marked online, reporting `sessionCount` on each ping;
-- serves the relayed operations the installation hosts (`operations`; see [OPERATIONS.md](OPERATIONS.md));
-- holds conversation and event streams for the Signets the installation holds (`threadStreams`, `eventStreams`; see [CONVERSATIONS.md](CONVERSATIONS.md), [EVENTS.md](EVENTS.md));
+- serves the relayed operations and protocol extensions the installation hosts (`operations`, `extensions`; see [OPERATIONS.md](OPERATIONS.md));
+- attaches data-stream families (such as `eventStreams` or provider-defined families via `attachDataStreams`; see [EVENTS.md](EVENTS.md));
 - serves the installation's own web viewer through Kingdom (below);
 - polls the same reads while it is down.
 
@@ -100,8 +100,8 @@ Every installation uses one layout under a root per product (a Foundry's `kingdo
 | `completeTask` | Closes a `task` Signet with a completion receipt. |
 | `closeTask` | Ends a `task` Signet as completed or cancelled. |
 | `verifyAuthority` | Reads whether the enrolled Signet currently holds authority over a resource. It admits nothing and reserves no quota. |
-| `resolveRun`, `delegateRun`, `renewRun`, `revokeRun` | A Foundry's native run on the owner's capacity: resolve the run against the Signet, hand the harness a refresh credential restricted to that run, renew, revoke. |
-| `releaseSubscription` | Releases the subscription login for a resolved run to the presenting Foundry, and records usage. |
+| `resolveRun`, `delegateRun`, `renewRun`, `revokeRun` | Native execution runs on the owner's capacity: resolve the run against the Signet, hand the harness a refresh credential restricted to that run, renew, revoke. |
+| `releaseSubscription` | Releases the subscription login for a resolved run to the presenting installation, and records usage. |
 | `reportSubscriptionLimits` | Reporting the provider's limits for that login. |
 | `reportCredentialRejected` | Reporting that the provider rejected the login a release handed out. |
 

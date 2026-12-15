@@ -6,19 +6,13 @@ import {
   projectLens,
 } from '@inixiative/json-rules';
 import {
-  archiveOperationSchema,
   composeGrantLensChain,
   conditionOverOperationRows,
-  conversationActLevel,
-  conversationPermissionSchema,
-  conversationResourceKind,
   createOperationsLens,
   type DroppedEntry,
-  declaredOperationSchema,
   describeWhetherLensFiltersOperationRows,
   entitlementChangeRequestSchema,
   GrantLensError,
-  githubOperationSchema,
   grantLensChainLimit,
   grantResourceSchema,
   grantWhereLimit,
@@ -28,7 +22,6 @@ import {
   narrowEveryOperationBranch,
   narrowOperationBranch,
   narrowRowModelOnEveryBranch,
-  narrowsOperations,
   nestRowsAtOperation,
   operationsMapName,
   ownerIdFields,
@@ -36,19 +29,11 @@ import {
   projectOperationRows,
   readRowsAtOperation,
   registeredResourceSchema,
-  repositoryCallRows,
   requestedResourceSchema,
-  resolveOperationPicks,
   signetGrantSchema,
   signetOwnerModelSchema,
   signetProposalSchema,
   signetResourceSchema,
-  threadOperationSchema,
-  threadRow,
-  validateArchiveGrantLens,
-  validateArchiveOperationLens,
-  validateRepositoryGrantLens,
-  validateRepositoryOperationLens,
 } from '../src';
 import { createTestOperationsLens } from './createTestOperationsLens';
 
@@ -229,26 +214,23 @@ describe('what a party asks for', () => {
 
   test('by kind on a named integration, when the asker does not know the id', () => {
     const byKind = {
-      resourceKind: conversationResourceKind,
-      externalId: 'thread_a',
-      operations: { picks: ['thread.read', 'thread.prompt', 'member.wake'] },
+      resourceKind: 'widget',
+      externalId: 'widget_a',
+      operations: { picks: ['items.read', 'items.write'] },
     };
     const integrationId = Bun.randomUUIDv7();
     const asked = requestedResourceSchema.parse({ ...byKind, integrationId });
     expect(asked).toMatchObject({
-      resourceKind: 'conversation',
-      externalId: 'thread_a',
+      resourceKind: 'widget',
+      externalId: 'widget_a',
       integrationId,
-      operations: { picks: ['thread.read', 'thread.prompt', 'member.wake'] },
+      operations: { picks: ['items.read', 'items.write'] },
     });
     expect(requestedResourceSchema.safeParse(byKind).success).toBe(false);
-    // A conversation is asked for one at a time: no thread id would reach every conversation.
-    const { externalId: _thread, ...everyConversation } = byKind;
-    expect(requestedResourceSchema.safeParse({ ...everyConversation, integrationId }).success).toBe(
-      false,
-    );
+    const { externalId: _id, ...everyWidget } = byKind;
+    expect(requestedResourceSchema.safeParse({ ...everyWidget, integrationId }).success).toBe(true);
     expect(
-      requestedResourceSchema.safeParse({ ...byKind, integrationId, externalId: 'a:b' }).success,
+      requestedResourceSchema.safeParse({ ...byKind, integrationId, externalId: '' }).success,
     ).toBe(false);
   });
 
@@ -371,137 +353,54 @@ describe('a row over a scope', () => {
   });
 });
 
-describe('conversation permissions', () => {
-  const held = (...permissions: string[]) =>
-    conversationPermissionSchema.array().parse(permissions);
-
-  test('are catalog entries nothing calls: none is a declared operation', () => {
-    for (const permission of conversationPermissionSchema.options)
-      expect(declaredOperationSchema.safeParse(permission).success).toBe(false);
-    expect(conversationPermissionSchema.safeParse('thread.read').success).toBe(false);
-    expect(conversationPermissionSchema.safeParse('agent.write').success).toBe(false);
-  });
-
-  test('are picked and narrowed like any operation', () => {
-    const leaves = [...threadOperationSchema.options, ...conversationPermissionSchema.options];
-    const asked = resolveOperationPicks(leaves, { picks: ['thread.read', 'thread.prompt'] });
-    const wider = resolveOperationPicks(leaves, {
-      picks: ['thread.read', 'thread.prompt', 'member.take'],
-    });
-    expect(narrowsOperations(asked, wider)).toBe(true);
-    expect(narrowsOperations(wider, asked)).toBe(false);
-    expect(resolveOperationPicks(leaves, { picks: ['thread.*'] })).toEqual({
-      full: false,
-      operations: ['thread.read', 'thread.prompt', 'thread.floor'],
-    });
-    expect(resolveOperationPicks(leaves, { picks: ['agent.*'] })).toEqual({
-      full: false,
-      operations: ['agent.instruct', 'agent.read', 'agent.act'],
-    });
-  });
-
-  test('the act level is the highest held', () => {
-    expect(conversationActLevel(held())).toBe('ask');
-    expect(conversationActLevel(held('agent.instruct', 'member.wake'))).toBe('ask');
-    expect(conversationActLevel(held('agent.read'))).toBe('read');
-    expect(conversationActLevel(held('agent.act'))).toBe('full');
-    expect(conversationActLevel(held('agent.read', 'agent.act'))).toBe('full');
-  });
-});
-
-/** A real operations lens per kind, and a grant's `GrantLens` composed over it as Kingdom would. */
+/** A real operations lens per sample kind, and a grant's `GrantLens` composed over it as Kingdom would. */
 const document = { kind: 'scalar', type: 'String' } as const;
-const archiveOperations = archiveOperationSchema.options;
-const archiveBase = createTestOperationsLens(archiveOperations, 'ArchiveDocument', {
+const sampleDocOps = ['documents.read', 'documents.search', 'sessions.write', 'sessions.delete'];
+const docBase = createTestOperationsLens(sampleDocOps, 'SampleDoc', {
   id: document,
   projectId: document,
   title: document,
   content: document,
 });
-const githubOperations = githubOperationSchema.options;
-const repositoryBase = createTestOperationsLens(githubOperations, 'RepositoryCall', {
+const sampleRepoOps = ['commits.read', 'trees.read', 'blobs.read'];
+const repositoryBase = createTestOperationsLens(sampleRepoOps, 'RepositoryCall', {
   sha: document,
   message: document,
 });
 
-describe("refusals that stay about operations, read at each operation's branch", () => {
-  const archive = (...chain: LensBody[]) => composeGrantLensChain(archiveBase, chain);
+describe("operations lenses, read at each operation's branch", () => {
+  const docs = (...chain: LensBody[]) => composeGrantLensChain(docBase, chain);
   const documents = (narrowing: ModelNarrowing) =>
-    narrowRowModelOnEveryBranch(archiveOperations, 'ArchiveDocument', narrowing);
+    narrowRowModelOnEveryBranch(sampleDocOps, 'SampleDoc', narrowing);
   const onlyChosen = documents({ where: { field: 'id', operator: 'in', value: ['x'] } });
+  const repository = (...chain: LensBody[]) => composeGrantLensChain(repositoryBase, chain);
 
-  test('writing or deleting Archive sessions takes no lens', () => {
-    expect(validateArchiveOperationLens('sessions.write', archive()).ok).toBe(true);
+  test('describeWhetherLensFiltersOperationRows reports whether a branch holds back rows', () => {
+    expect(describeWhetherLensFiltersOperationRows(docs(onlyChosen).lens, 'documents.search')).toBe(
+      true,
+    );
     expect(
-      validateArchiveOperationLens(
-        'sessions.write',
-        archive(documents({ omits: ['title'] })),
-      ).errors.map(({ message }) => message),
-    ).toEqual(['Writing or deleting sessions takes no lens']);
-  });
-
-  test('Archive search needs content over every document', () => {
-    expect(validateArchiveOperationLens('documents.search', archive()).ok).toBe(true);
-    expect(
-      validateArchiveOperationLens(
-        'documents.search',
-        archive(documents({ picks: ['content', 'title'] })),
-      ).ok,
-    ).toBe(true);
-    expect(validateArchiveOperationLens('documents.search', archive(onlyChosen)).ok).toBe(false);
-    expect(
-      validateArchiveOperationLens('documents.search', archive(documents({ picks: ['title'] }))).ok,
-    ).toBe(false);
-    expect(
-      validateArchiveOperationLens('documents.search', archive(documents({ omits: ['content'] })))
-        .ok,
-    ).toBe(false);
-    expect(validateArchiveOperationLens('documents.read', archive(onlyChosen)).ok).toBe(true);
-    expect(
-      describeWhetherLensFiltersOperationRows(archive(onlyChosen).lens, 'documents.search'),
-    ).toBe(true);
-    expect(
-      describeWhetherLensFiltersOperationRows(archive(documents({})).lens, 'documents.search'),
+      describeWhetherLensFiltersOperationRows(docs(documents({})).lens, 'documents.search'),
     ).toBe(false);
   });
 
   test('a narrowing of one branch leaves the others as they are; no lens leaves an operation off', () => {
-    const readChosen = {
-      root: {
-        ...narrowEveryOperationBranch(archiveOperations),
-        relations: {
-          ...narrowEveryOperationBranch(archiveOperations).relations,
-          documents: {
-            relations: {
-              read: { where: { field: 'id', operator: 'in', value: ['x'] } },
-              search: {},
-            },
-          },
-        },
-      },
-    } as LensBody;
-    expect(validateArchiveOperationLens('documents.search', archive(readChosen)).ok).toBe(true);
     const readOnly = { root: narrowOperationBranch('documents.read', {}) } as LensBody;
-    expect(validateArchiveOperationLens('documents.search', archive(readOnly)).ok).toBe(true);
-    expect(lensVisit(archive(readOnly).lens, 'documents.search')?.model).toBe('ArchiveDocument');
-    expect(lensVisit(archive(readOnly).lens, 'documents.read')?.model).toBe('ArchiveDocument');
+    expect(lensVisit(docs(readOnly).lens, 'documents.search')?.model).toBe('SampleDoc');
+    expect(lensVisit(docs(readOnly).lens, 'documents.read')?.model).toBe('SampleDoc');
     for (const hides of [
       { root: { relations: { documents: { omits: ['search'] } } } },
       { root: { omits: ['documents'] } },
     ])
-      expect(() => archive(hides as LensBody)).toThrow(
+      expect(() => docs(hides as LensBody)).toThrow(
         'A lens filters what an operation returns; it cannot leave an operation off',
       );
   });
 
-  const projects = createTestOperationsLens(
-    ['documents.read', 'documents.search'],
-    'ArchiveDocument',
-    {
-      id: document,
-      projectId: document,
-    },
-  );
+  const projects = createTestOperationsLens(['documents.read', 'documents.search'], 'SampleDoc', {
+    id: document,
+    projectId: document,
+  });
   const inP1 = { field: 'projectId', operator: 'equals', value: 'p1' } as Condition;
   const rows = [
     { id: 'a', projectId: 'p1' },
@@ -519,8 +418,7 @@ describe("refusals that stay about operations, read at each operation's branch",
     } as LensBody;
     expect(read(atLeaf, 'documents.read')).toEqual([{ id: 'a', projectId: 'p1' }]);
     expect(read(atLeaf, 'documents.search')).toEqual(rows);
-    const lens = composeGrantLensChain(projects, [atLeaf]);
-    expect(validateArchiveOperationLens('documents.read', lens).ok).toBe(true);
+    expect(composeGrantLensChain(projects, [atLeaf]).narrowed).toBe(true);
   });
 
   test('a where above a branch would show every row once one matched, so it is refused', () => {
@@ -543,9 +441,9 @@ describe("refusals that stay about operations, read at each operation's branch",
     expect(() => composeGrantLensChain(projects, [{ root: atDocuments } as LensBody])).toThrow(
       refusal,
     );
-    const pinned = {
+    const pinnedAbove = {
       root: {
-        ...narrowEveryOperationBranch(githubOperations),
+        ...narrowEveryOperationBranch(sampleRepoOps),
         where: conditionOverOperationRows('commits.read', {
           field: 'sha',
           operator: 'equals',
@@ -553,7 +451,7 @@ describe("refusals that stay about operations, read at each operation's branch",
         }),
       },
     } as LensBody;
-    expect(() => repository(pinned)).toThrow(refusal);
+    expect(() => repository(pinnedAbove)).toThrow(refusal);
   });
 
   test('a chain composes each narrowing over the one above it; none hides an operation', () => {
@@ -606,11 +504,10 @@ describe("refusals that stay about operations, read at each operation's branch",
       { root: narrowEveryOperationBranch([]) },
     ]);
     expect(unticked.narrowed).toBe(true);
-    for (const operation of githubOperations) {
+    for (const operation of sampleRepoOps) {
       expect(lensVisit(unticked.lens, operation)).not.toBeNull();
       expect(describeWhetherLensFiltersOperationRows(unticked.lens, operation)).toBe(false);
     }
-    expect(validateRepositoryOperationLens('blobs.read', unticked).ok).toBe(true);
   });
 
   test('two narrowings compose as two stacked layers did on 0.18', () => {
@@ -622,9 +519,9 @@ describe("refusals that stay about operations, read at each operation's branch",
         ...trimmed,
       }),
     );
-    const read = lensVisit(chained.lens, 'commits.read');
-    expect(Object.keys(read?.fields ?? {})).toEqual(['sha']);
-    expect(read?.whereClauses).toEqual([commitPin.where]);
+    const readVisit = lensVisit(chained.lens, 'commits.read');
+    expect(Object.keys(readVisit?.fields ?? {})).toEqual(['sha']);
+    expect(readVisit?.whereClauses).toEqual([commitPin.where]);
   });
 
   test('a lens naming one operation leaves every other on, so a later lens may narrow another', () => {
@@ -657,38 +554,38 @@ describe("refusals that stay about operations, read at each operation's branch",
         sessions: { relations: { write: {} } },
       },
     });
-    expect(narrowEveryOperationBranch(['thread.read'], () => ({ picks: ['id'] }))).toEqual({
-      relations: { thread: { relations: { read: { picks: ['id'] } } } },
+    expect(narrowEveryOperationBranch(['items.read'], () => ({ picks: ['id'] }))).toEqual({
+      relations: { items: { relations: { read: { picks: ['id'] } } } },
     });
   });
 
   test('an operations lens has a branch per operation; one that reads no rows has no leaf to turn on', () => {
     const operations = ['documents.read', 'sessions.delete'];
     const rowModel = (operation: string) =>
-      operation === 'documents.read' ? 'ArchiveDocument' : undefined;
+      operation === 'documents.read' ? 'SampleDoc' : undefined;
     const base = createOperationsLens({
-      model: 'ArchiveLibraryOperation',
+      model: 'SampleOperation',
       operations,
       rowModel,
-      rowModels: { ArchiveDocument: { id: document } },
+      rowModels: { SampleDoc: { id: document } },
     });
-    expect(base.model).toBe('ArchiveLibraryOperation');
+    expect(base.model).toBe('SampleOperation');
     expect(base.maps[operationsMapName]?.models).toEqual({
-      ArchiveLibraryOperation: {
+      SampleOperation: {
         fields: {
-          documents: expect.objectContaining({ type: 'ArchiveLibraryOperation_documents' }),
-          sessions: expect.objectContaining({ type: 'ArchiveLibraryOperation_sessions' }),
+          documents: expect.objectContaining({ type: 'SampleOperation_documents' }),
+          sessions: expect.objectContaining({ type: 'SampleOperation_sessions' }),
         },
       },
-      ArchiveLibraryOperation_documents: {
-        fields: { read: expect.objectContaining({ type: 'ArchiveDocument', isList: true }) },
+      SampleOperation_documents: {
+        fields: { read: expect.objectContaining({ type: 'SampleDoc', isList: true }) },
       },
-      ArchiveLibraryOperation_sessions: {
+      SampleOperation_sessions: {
         fields: { delete: { kind: 'scalar', type: 'Boolean', isRequired: false } },
       },
-      ArchiveDocument: { fields: { id: document } },
+      SampleDoc: { fields: { id: document } },
     });
-    const generate = (catalog: string[], row = 'ArchiveDocument') =>
+    const generate = (catalog: string[], row = 'SampleDoc') =>
       createOperationsLens({
         model: 'Ops',
         operations: catalog,
@@ -708,158 +605,20 @@ describe("refusals that stay about operations, read at each operation's branch",
     ]);
     // A row with no narrowing reads exactly that root: every branch the base has.
     expect(composeGrantLensChain(base).lens).toEqual({ parent: base, root });
-    expect(
-      narrowRowModelOnEveryBranch(['documents.read'], 'ArchiveDocument', { picks: ['id'] }),
-    ).toEqual({
-      root: { relations: { documents: { relations: { read: {} } } } },
-      mapDefaults: { operations: { models: { ArchiveDocument: { picks: ['id'] } } } },
-    });
-  });
-
-  test('a grant row is refused over every operation it reaches, full meaning all of them', () => {
-    expect(
-      validateArchiveGrantLens({ full: false, operations: ['documents.read'] }, archive(onlyChosen))
-        .ok,
-    ).toBe(true);
-    expect(
-      validateArchiveGrantLens({ full: true }, archive(onlyChosen)).errors.map(
-        ({ path, message }) => [path, message],
-      ),
-    ).toEqual([
-      [
-        'documents.search',
-        'Search needs a lens that shows content and is not limited to chosen documents',
-      ],
-      ['sessions.write', 'Writing or deleting sessions takes no lens'],
-      ['sessions.delete', 'Writing or deleting sessions takes no lens'],
-    ]);
-    expect(validateArchiveGrantLens({ full: true }, archive()).ok).toBe(true);
-  });
-
-  const repository = (...chain: LensBody[]) => composeGrantLensChain(repositoryBase, chain);
-  const commits = (narrowing: ModelNarrowing) =>
-    narrowRowModelOnEveryBranch(githubOperations, 'RepositoryCall', narrowing);
-  const pinnedCommit = commits({
-    where: { field: 'sha', operator: 'equals', value: 'a'.repeat(40) },
-  });
-
-  test('a repository grant pinned to commits reads only commits', () => {
-    expect(validateRepositoryOperationLens('commits.read', repository(pinnedCommit)).ok).toBe(true);
-    expect(validateRepositoryOperationLens('trees.read', repository()).ok).toBe(true);
-    expect(
-      validateRepositoryOperationLens('trees.read', repository(commits({ omits: ['message'] }))).ok,
-    ).toBe(true);
-    const pinnedMessage =
-      'A grant pinned to commits or write targets cannot filter rows on this operation; use an unpinned grant';
-    expect(validateRepositoryOperationLens('blobs.read', repository(pinnedCommit))).toEqual({
-      ok: false,
-      errors: [{ path: 'blobs.read', message: pinnedMessage, code: 'invalid_lens' }],
-    });
-    expect(
-      validateRepositoryGrantLens(
-        { full: false, operations: ['commits.read'] },
-        repository(pinnedCommit),
-      ).ok,
-    ).toBe(true);
-    expect(
-      validateRepositoryGrantLens({ full: true }, repository(pinnedCommit)).errors.map(
-        ({ path }) => path,
-      ),
-    ).toEqual(githubOperations.filter((operation) => operation !== 'commits.read'));
-    expect(repositoryCallRows('commits.read', { objectId: 'a'.repeat(40) })).toEqual([
-      { sha: 'a'.repeat(40) },
-    ]);
-    expect(
-      repositoryCallRows('refs.create', { branch: 'oracle/x', objectId: 'a'.repeat(40) }),
-    ).toEqual([{ branch: 'oracle/x' }]);
-    expect(
-      repositoryCallRows('commits.create', {
-        branch: 'oracle/x',
-        changes: [
-          { path: 'docs/a.md', content: 'hi' },
-          { path: 'docs/b.md', content: null },
-        ],
-      }),
-    ).toEqual([
-      { branch: 'oracle/x', path: 'docs/a.md' },
-      { branch: 'oracle/x', path: 'docs/b.md' },
-    ]);
-    expect(repositoryCallRows('pulls.create', { head: 'oracle/x', base: 'main' })).toEqual([
-      { head: 'oracle/x', base: 'main' },
-    ]);
-    expect(repositoryCallRows('pulls.read', { pullNumber: 1 })).toEqual([]);
-  });
-
-  test('write grants may narrow refs.create by branch, commits.create by branch/path, and pulls.create by head/base', () => {
-    const stringField = { kind: 'scalar', type: 'String' } as const;
-    const writeBase = createTestOperationsLens(githubOperations, 'RepositoryCall', {
-      sha: stringField,
-      branch: stringField,
-      path: stringField,
-      head: stringField,
-      base: stringField,
-    });
-    const narrow = (body: LensBody) => composeGrantLensChain(writeBase, [body]);
-    expect(
-      validateRepositoryOperationLens(
-        'refs.create',
-        narrow({
-          root: narrowOperationBranch('refs.create', {
-            where: { field: 'branch', operator: 'startsWith', value: 'oracle/' },
-          }),
-        }),
-      ).ok,
-    ).toBe(true);
-    expect(
-      validateRepositoryOperationLens(
-        'commits.create',
-        narrow({
-          root: narrowOperationBranch('commits.create', {
-            where: {
-              all: [
-                { field: 'branch', operator: 'startsWith', value: 'oracle/' },
-                { field: 'path', operator: 'startsWith', value: 'docs/' },
-              ],
-            },
-          }),
-        }),
-      ).ok,
-    ).toBe(true);
-    expect(
-      validateRepositoryOperationLens(
-        'pulls.create',
-        narrow({
-          root: narrowOperationBranch('pulls.create', {
-            where: {
-              all: [
-                { field: 'head', operator: 'startsWith', value: 'oracle/' },
-                { field: 'base', operator: 'equals', value: 'main' },
-              ],
-            },
-          }),
-        }),
-      ).ok,
-    ).toBe(true);
-    expect(
-      validateRepositoryOperationLens(
-        'commits.create',
-        narrow({
-          root: narrowOperationBranch('commits.create', {
-            where: { field: 'sha', operator: 'equals', value: 'a'.repeat(40) },
-          }),
-        }),
-      ).ok,
-    ).toBe(false);
+    expect(narrowRowModelOnEveryBranch(['documents.read'], 'SampleDoc', { picks: ['id'] })).toEqual(
+      {
+        root: { relations: { documents: { relations: { read: {} } } } },
+        mapDefaults: { operations: { models: { SampleDoc: { picks: ['id'] } } } },
+      },
+    );
   });
 });
 
 test("rows sit at their operation's branch of the record a lens reads", () => {
-  const rows = [threadRow('thread_1')];
-  expect(nestRowsAtOperation('thread.read', rows)).toEqual({ thread: { read: rows } });
-  expect(readRowsAtOperation(nestRowsAtOperation('thread.read', rows), 'thread.read')).toEqual(
-    rows,
-  );
-  expect(readRowsAtOperation({ thread: {} }, 'thread.read')).toEqual([]);
+  const rows = [{ id: 'item_1' }];
+  expect(nestRowsAtOperation('items.read', rows)).toEqual({ items: { read: rows } });
+  expect(readRowsAtOperation(nestRowsAtOperation('items.read', rows), 'items.read')).toEqual(rows);
+  expect(readRowsAtOperation({ items: {} }, 'items.read')).toEqual([]);
   expect(
     conditionOverOperationRows('documents.read', { field: 'id', operator: 'equals', value: 'x' }),
   ).toEqual({
@@ -867,11 +626,6 @@ test("rows sit at their operation's branch of the record a lens reads", () => {
     arrayOperator: 'any',
     condition: { field: 'id', operator: 'equals', value: 'x' },
   });
-});
-
-test('the rows a where is evaluated over', () => {
-  expect(threadRow('thread_1')).toEqual({ id: 'thread_1' });
-  expect(() => threadRow('a:b')).toThrow();
 });
 
 describe('a resource ask carries an incoming where, and a request names its owner', () => {

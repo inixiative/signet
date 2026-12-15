@@ -6,7 +6,6 @@ import type { ServerWebSocket } from 'bun';
 import {
   type AccessEventsAppend,
   accessEventsStreamName,
-  accessThreadStreamName,
   type EventStreamGap,
   type EventStreamHandlers,
   type EventStreamKey,
@@ -14,11 +13,15 @@ import {
   SignetClient,
   SignetSocket,
   saveCollectedSignet,
-  type ThreadEntry,
-  type ThreadViewResult,
   writePrivateJson,
 } from '../src';
 import { eventIdOf, eventNameOf } from './eventNames';
+import {
+  type TestStreamEntry,
+  type TestStreamView,
+  testStreamFamily,
+  testStreamName,
+} from './testStreamFamily';
 
 const uuid = () => Bun.randomUUIDv7();
 const T1 = 'thread_0199f0aa-0000-7000-8000-000000000001';
@@ -44,7 +47,7 @@ const waitFor = async (predicate: () => boolean, timeoutMs = 3000) => {
 const settle = () => Bun.sleep(40);
 const toHolder = (frame: Record<string, unknown>) => kingdom?.send(JSON.stringify(frame));
 const channel = (resourceId: string) => accessEventsStreamName({ resourceId, signetId });
-const thread = (threadId: string) => accessThreadStreamName({ signetId, threadId });
+const itemStream = (itemId: string) => testStreamName({ signetId, itemId });
 const sent = (action: string, stream: string) =>
   frames.filter((frame) => frame.action === action && frame.stream === stream).length;
 const presentations = () => frames.filter((frame) => frame.action === 'authenticateSignet').length;
@@ -65,17 +68,13 @@ const opened = (stream: string, seq: number) => {
 };
 const appended = (stream: string, seq: number, payload: unknown, type = 'append') =>
   toHolder({ category: 'data', action: 'append', stream, seq, type, payload });
-const entry = (journalSeq: number): ThreadEntry => ({
+const entry = (journalSeq: number): TestStreamEntry => ({
   journalSeq,
-  at: new Date().toISOString(),
-  kind: 'send',
-  member: { kind: 'signet', id: signetId },
   text: `entry ${journalSeq}`,
 });
-const view = (journalSeq: number): ThreadViewResult => ({
+const view = (journalSeq: number): TestStreamView => ({
   journalSeq,
   entries: [entry(journalSeq)],
-  truncated: false,
 });
 
 type Seen = {
@@ -100,9 +99,6 @@ const hold = async (overrides: Partial<EventStreamHandlers> = {}) => {
   socket = new SignetSocket({
     client,
     retryBaseMs: 20,
-    onSnapshot: (stream, received) =>
-      void seen.snapshots.push([stream.threadId, received.journalSeq]),
-    onEntry: (stream, received) => void seen.entries.push([stream.threadId, received.journalSeq]),
     eventStreams: {
       onEvent: (held, event, seq) => void seen.events.push([held, event, seq]),
       onOpened: (held) => void seen.opened.push(held),
@@ -112,9 +108,14 @@ const hold = async (overrides: Partial<EventStreamHandlers> = {}) => {
       ...overrides,
     },
   });
+  const items = socket.attachDataStreams(testStreamFamily, {
+    onSnapshot: (stream, received) =>
+      void seen.snapshots.push([stream.itemId, received.journalSeq]),
+    onAppend: (stream, received) => void seen.entries.push([stream.itemId, received.journalSeq]),
+  });
   socket.start();
   await waitFor(() => socket?.connected === true && kingdom !== null);
-  return { socket, seen };
+  return { socket, items, seen };
 };
 
 beforeAll(async () => {
@@ -506,33 +507,33 @@ test('a lapsed presentation re-presents, then reopens the channel', async () => 
   expect(socket.heldEventChannels()).toEqual([R1]);
 });
 
-test('threads and events share one socket: a thread gap resyncs, an event gap delivers', async () => {
-  const { socket, seen } = await hold();
-  socket.open(T1);
+test('attached resync streams and events share one socket: a resync gap resyncs, an event gap delivers', async () => {
+  const { socket, items, seen } = await hold();
+  items.open({ signetId, itemId: T1 });
   socket.openEventChannel(R1);
-  await waitFor(() => sent('open', thread(T1)) === 1 && sent('open', channel(R1)) === 1);
-  expect(socket.threads()).toEqual([T1]);
+  await waitFor(() => sent('open', itemStream(T1)) === 1 && sent('open', channel(R1)) === 1);
+  expect(items.held().map((s) => s.itemId)).toEqual([T1]);
   expect(socket.heldEventChannels()).toEqual([R1]);
 
-  const threadData = (action: 'snapshot' | 'append', seq: number, payload: unknown) =>
-    toHolder({ category: 'data', action, stream: thread(T1), seq, payload, type: 'append' });
-  toHolder({ type: 'opened', stream: thread(T1) });
-  threadData('snapshot', 3, { data: view(10) });
+  const itemData = (action: 'snapshot' | 'append', seq: number, payload: unknown) =>
+    toHolder({ category: 'data', action, stream: itemStream(T1), seq, payload, type: 'append' });
+  toHolder({ type: 'opened', stream: itemStream(T1) });
+  itemData('snapshot', 3, { data: view(10) });
   opened(channel(R1), seeded);
-  threadData('append', 3, entry(10)); // already in the snapshot
-  threadData('append', 4, entry(11));
+  itemData('append', 3, entry(10)); // already in the snapshot
+  itemData('append', 4, entry(11));
   appended(channel(R1), seeded + 1, append('delivery-1'));
   await waitFor(() => seen.entries.length === 1 && seen.events.length === 1);
   expect(seen.snapshots).toEqual([[T1, 10]]);
   expect(seen.entries).toEqual([[T1, 11]]);
 
-  // The same jump on both: the thread drops the append and reopens for a fresh snapshot (which
+  // The same jump on both: the resync stream drops the append and reopens for a fresh snapshot (which
   // holds it); the channel, whose snapshot holds nothing, delivers it.
-  threadData('append', 6, entry(13));
+  itemData('append', 6, entry(13));
   appended(channel(R1), seeded + 3, append('delivery-3'));
-  await waitFor(() => sent('open', thread(T1)) === 2 && seen.events.length === 2);
-  threadData('append', 7, entry(14)); // before the new snapshot: already in it
-  threadData('snapshot', 7, { data: view(14) });
+  await waitFor(() => sent('open', itemStream(T1)) === 2 && seen.events.length === 2);
+  itemData('append', 7, entry(14)); // before the new snapshot: already in it
+  itemData('snapshot', 7, { data: view(14) });
   await waitFor(() => seen.snapshots.length === 2);
   expect(seen.entries).toEqual([[T1, 11]]);
   expect(seen.events.map(([, event]) => eventNameOf(event))).toEqual(['delivery-1', 'delivery-3']);
@@ -547,15 +548,15 @@ test('threads and events share one socket: a thread gap resyncs, an event gap de
   // Closing one family's stream leaves the other's open.
   toHolder({ type: 'closed', stream: channel(R1), reason: 'expired' });
   await waitFor(() => seen.closed.length === 1);
-  threadData('append', 8, entry(15));
+  itemData('append', 8, entry(15));
   await waitFor(() => seen.entries.length === 2);
-  expect(socket.threads()).toEqual([T1]);
+  expect(items.held().map((s) => s.itemId)).toEqual([T1]);
   expect(socket.heldEventChannels()).toEqual([]);
   expect(seen.errors).toEqual([]);
 });
 
 test('a socket given no eventStreams refuses to open a channel', () => {
-  socket = new SignetSocket({ client, onSnapshot: () => {}, onEntry: () => {} });
+  socket = new SignetSocket({ client });
   expect(() => socket?.openEventChannel(R1)).toThrow('Pass eventStreams to hold event channels');
   expect(socket.heldEventChannels()).toEqual([]);
   socket.leaveEventChannel(R1);
@@ -569,7 +570,6 @@ test('event errors with no handler of their own go to the socket onError', async
     onError: (error) => void errors.push(error),
     eventStreams: { onEvent: (_held, event) => void events.push(eventNameOf(event)) },
   });
-  expect(() => socket?.open(T1)).toThrow('Pass onSnapshot and onEntry to hold thread views');
   socket.openEventChannel(R1);
   socket.start();
   await waitFor(() => sent('open', channel(R1)) === 1);

@@ -4,18 +4,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ServerWebSocket } from 'bun';
 import {
-  accessThreadStreamName,
   authenticateSignetFrameSchema,
   generateSignetKey,
   renewPresentationFrameSchema,
   SignetClient,
   SignetSocket,
   saveCollectedSignet,
-  type ThreadEntry,
-  type ThreadViewResult,
   verifySignetProof,
   writePrivateJson,
 } from '../src';
+import {
+  type TestStreamEntry,
+  type TestStreamView,
+  testStreamFamily,
+  testStreamName,
+} from './testStreamFamily';
 
 const uuid = () => Bun.randomUUIDv7();
 const T1 = 'thread_0199f0aa-0000-7000-8000-000000000001';
@@ -39,22 +42,17 @@ const waitFor = async (predicate: () => boolean, timeoutMs = 3000) => {
     if (Date.now() - start > timeoutMs) throw Error('waitFor timed out');
 };
 const toMember = (frame: Record<string, unknown>) => kingdom?.send(JSON.stringify(frame));
-const entry = (journalSeq: number): ThreadEntry => ({
+const entry = (journalSeq: number): TestStreamEntry => ({
   journalSeq,
-  at: new Date().toISOString(),
-  kind: 'send',
-  member: { kind: 'signet', id: signetId },
   text: `entry ${journalSeq}`,
 });
-const view = (journalSeq: number): ThreadViewResult => ({
+const view = (journalSeq: number): TestStreamView => ({
   journalSeq,
   entries: [entry(journalSeq)],
-  truncated: false,
 });
-const opens = (threadId: string) =>
+const opens = (itemId: string) =>
   frames.filter(
-    (frame) =>
-      frame.action === 'open' && frame.stream === accessThreadStreamName({ signetId, threadId }),
+    (frame) => frame.action === 'open' && frame.stream === testStreamName({ signetId, itemId }),
   ).length;
 
 beforeAll(async () => {
@@ -147,7 +145,7 @@ beforeAll(async () => {
 
 afterAll(() => server.stop(true));
 
-test('presents its Signet, renews before expiry, and holds thread streams by seq', async () => {
+test('presents its Signet, renews before expiry, and holds attached data streams by seq', async () => {
   const snapshots: [string, number][] = [];
   const entries: [string, number][] = [];
   const closed: [string, string | null][] = [];
@@ -157,12 +155,14 @@ test('presents its Signet, renews before expiry, and holds thread streams by seq
     // Renew almost at once, so the test sees `renewPresentation`.
     renewBeforeMs: 5 * 60_000 - 50,
     retryBaseMs: 20,
-    onSnapshot: (stream, received) => void snapshots.push([stream.threadId, received.journalSeq]),
-    onEntry: (stream, received) => void entries.push([stream.threadId, received.journalSeq]),
-    onClosed: (stream, reason) => void closed.push([stream.threadId, reason]),
     onError: (error) => void errors.push(error),
   });
-  socket.open(T1);
+  const items = socket.attachDataStreams(testStreamFamily, {
+    onSnapshot: (stream, received) => void snapshots.push([stream.itemId, received.journalSeq]),
+    onAppend: (stream, received) => void entries.push([stream.itemId, received.journalSeq]),
+    onClosed: (stream, reason) => void closed.push([stream.itemId, reason]),
+  });
+  items.open({ signetId, itemId: T1 });
   socket.start();
   await waitFor(() => socket.connected);
   expect(frames[0]).toMatchObject({ action: 'authenticateSignet', accessToken: accessToken() });
@@ -175,7 +175,7 @@ test('presents its Signet, renews before expiry, and holds thread streams by seq
   expect(renewal.accessToken).toBe(accessToken());
   expect(tokens).toBe(1);
 
-  const stream = accessThreadStreamName({ signetId, threadId: T1 });
+  const stream = testStreamName({ signetId, itemId: T1 });
   const data = (action: 'snapshot' | 'append', seq: number, payload: unknown) =>
     toMember({ category: 'data', action, stream, seq, payload, type: 'append' });
   toMember({ type: 'opened', stream });
@@ -204,18 +204,18 @@ test('presents its Signet, renews before expiry, and holds thread streams by seq
   toMember({ type: 'closed', stream, reason: 'revoked' });
   await waitFor(() => closed.length === 1);
   expect(closed).toEqual([[T1, 'revoked']]);
-  expect(socket.threads()).toEqual([]);
+  expect(items.held()).toEqual([]);
 
   // Leaving is acknowledged, not reported as Kingdom closing it.
-  socket.open(T2);
+  items.open({ signetId, itemId: T2 });
   await waitFor(() => opens(T2) === 1);
-  socket.leave(T2);
-  const second = accessThreadStreamName({ signetId, threadId: T2 });
+  items.leave({ signetId, itemId: T2 });
+  const second = testStreamName({ signetId, itemId: T2 });
   await waitFor(() => frames.some((frame) => frame.action === 'close' && frame.stream === second));
   toMember({ type: 'closed', stream: second });
-  socket.open(T2);
+  items.open({ signetId, itemId: T2 });
   await waitFor(() => opens(T2) === 2);
-  // The host is offline: the member keeps the thread and retries with backoff.
+  // The host is offline: the member keeps the stream and retries with backoff.
   toMember({ type: 'openRejected', stream: second, reason: 'hostOffline' });
   await waitFor(() => opens(T2) === 3);
   expect(closed).toHaveLength(1);
@@ -253,23 +253,23 @@ test('presents its Signet, renews before expiry, and holds thread streams by seq
   });
   await waitFor(() => snapshots.length === 6);
   expect(snapshots.at(-1)).toEqual([T2, 22]); // a field this package doesn't know is ignored
-  // A narrowing that leaves this thread out: Kingdom refuses the reopen, and the member is told.
+  // A narrowing that leaves this item out: Kingdom refuses the reopen, and the member is told.
   toMember({ type: 'openRejected', stream: second, reason: 'unauthorized' });
   await waitFor(() => closed.length === 2);
   expect(closed[1]).toEqual([T2, 'unauthorized']);
 
   // The presentation lapsed: Kingdom closed the stream; the socket re-presents and reopens it.
-  socket.open(T2);
+  items.open({ signetId, itemId: T2 });
   await waitFor(() => opens(T2) === 6);
   const presentations = () =>
     frames.filter((frame) => frame.action === 'authenticateSignet').length;
   toMember({ type: 'closed', stream: second, reason: 'presentationExpired' });
   await waitFor(() => presentations() === 2 && opens(T2) === 7, 5000);
   expect(closed).toHaveLength(2);
-  socket.leave(T2);
+  items.leave({ signetId, itemId: T2 });
 
   // A dropped socket re-presents and re-opens what it holds.
-  socket.open(T1);
+  items.open({ signetId, itemId: T1 });
   const before = opens(T1);
   kingdom?.close();
   await waitFor(() => opens(T1) === before + 1, 5000);
@@ -286,8 +286,6 @@ test('a renewal that keeps failing past expiry reconnects and presents afresh', 
     client,
     renewBeforeMs: 100,
     retryBaseMs: 20,
-    onSnapshot: () => {},
-    onEntry: () => {},
     onError: (error) => void errors.push(error),
   });
   socket.start();

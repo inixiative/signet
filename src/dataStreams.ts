@@ -1,8 +1,29 @@
 import { z } from 'zod';
-import { type AccessThreadCloseReason, accessThreadCloseReasonSchema } from './threads';
+
+/**
+ * Why Kingdom closed a holder's stream (sent on `closed` and `openRejected`). `revoked`, `revised`,
+ * `expired` and `enrollmentRevoked` are about the holder's own Signet and nothing else. Whatever
+ * changed elsewhere (a Signet it was issued from, a budget) closes as `unauthorized`, with no
+ * further reason, and only when nothing admits the stream any more.
+ */
+export const dataStreamWireCloseReasonSchema = z.enum([
+  /** The holder closed it. */
+  'left',
+  'revoked',
+  /** Any revision of the holder's Signet closes the stream; the holder reopens under the new one. */
+  'revised',
+  'enrollmentRevoked',
+  'expired',
+  'hostOffline',
+  /** The 45 s re-authorize sweep no longer admits the stream. */
+  'unauthorized',
+  /** No `renewPresentation` arrived before the socket's access token expired. */
+  'presentationExpired',
+]);
+export type DataStreamWireCloseReason = z.infer<typeof dataStreamWireCloseReasonSchema>;
 
 /** Why a stream ended; `rejected` when Kingdom refused the open without a reason, null when it gave none. */
-export type DataStreamCloseReason = AccessThreadCloseReason | 'rejected' | null;
+export type DataStreamCloseReason = DataStreamWireCloseReason | 'rejected' | null;
 
 /**
  * The closes a stream is reopened after, so it has not ended: the holder's Signet was revised (it
@@ -13,7 +34,7 @@ export const reopenedCloseReasons = [
   'revised',
   'presentationExpired',
   'hostOffline',
-] as const satisfies readonly AccessThreadCloseReason[];
+] as const satisfies readonly DataStreamWireCloseReason[];
 export type ReopenedCloseReason = (typeof reopenedCloseReasons)[number];
 export const closeIsReopened = (reason: DataStreamCloseReason): reason is ReopenedCloseReason =>
   (reopenedCloseReasons as readonly unknown[]).includes(reason);
@@ -61,7 +82,7 @@ export type DataStreamHandlers<Key extends object, Snapshot, Append> = {
 
 export type DataStreamOptions = {
   retryBaseMs?: number;
-  /** An open Kingdom never answers is sent again after this long (a relay waits up to `relayedOperationTimeoutMs`, 15 s for threads). */
+  /** An open Kingdom never answers is sent again after this long (a relay waits up to its operation's timeout). */
   openTimeoutMs?: number;
   /** Kingdom closed a stream because the socket's presentation lapsed: re-present, then reopen. */
   onPresentationExpired?: () => void;
@@ -82,7 +103,7 @@ export type DataStreamOptions = {
   maxQueuedFrames?: number;
 };
 
-const reasonSchema = accessThreadCloseReasonSchema.optional().catch(undefined);
+const reasonSchema = dataStreamWireCloseReasonSchema.optional().catch(undefined);
 const controlFrameSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('opened'), stream: z.string() }),
   z.object({ type: z.literal('openRejected'), stream: z.string(), reason: reasonSchema }),

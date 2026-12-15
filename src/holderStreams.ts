@@ -1,30 +1,39 @@
-import type { DataStreamOptions } from './dataStreams';
+import {
+  type DataStreamFamily,
+  type DataStreamHandlers,
+  type DataStreamOptions,
+  DataStreams,
+} from './dataStreams';
 import { type EventStreamHandlers, type EventStreamKey, EventStreams } from './eventStreams';
-import { type ThreadStreamHandlers, type ThreadStreamKey, ThreadStreams } from './threadStreams';
 
 export type HolderStreamHandlers = {
-  threadStreams?: ThreadStreamHandlers;
   /** Errors go to its own `onError`, or to the socket's when it has none. */
   eventStreams?: EventStreamHandlers;
   onError?: (error: unknown) => void;
 };
 
+type AnyDataStreams = {
+  up: () => void;
+  down: () => void;
+  receive: (frame: Record<string, unknown>) => boolean;
+};
+
 /**
- * The streams a holder keeps on one Kingdom socket, thread views and event channels alike: both
- * sockets (`SignetSocket`, `InstallationSocket`) hold them through this, and keep only how they
- * name a stream and how they authenticate.
+ * The streams a holder keeps on one Kingdom socket, event channels and any provider-specific data
+ * stream families attached via `attach`: both sockets (`SignetSocket`, `InstallationSocket`) hold
+ * them through this, and keep only how they name a stream and how they authenticate.
  */
 export class HolderStreams {
-  private readonly threads: ThreadStreams | null;
   private readonly events: EventStreams | null;
+  private readonly attached = new Set<AnyDataStreams>();
+  private isUp = false;
 
   constructor(
-    send: (frame: Record<string, unknown>) => void,
-    handlers: HolderStreamHandlers,
-    options: DataStreamOptions,
+    private readonly send: (frame: Record<string, unknown>) => void,
+    private readonly handlers: HolderStreamHandlers,
+    private readonly options: DataStreamOptions,
   ) {
-    const { threadStreams, eventStreams, onError } = handlers;
-    this.threads = threadStreams ? new ThreadStreams(send, threadStreams, options) : null;
+    const { eventStreams, onError } = handlers;
     this.events = eventStreams
       ? new EventStreams(
           send,
@@ -34,34 +43,44 @@ export class HolderStreams {
       : null;
   }
 
+  /** Attach a custom Kingdom data-stream family to this socket's lifecycle and pacing. */
+  attach<Key extends object, Snapshot, Append>(
+    family: DataStreamFamily<Key, Snapshot, Append>,
+    handlers: DataStreamHandlers<Key, Snapshot, Append>,
+  ): DataStreams<Key, Snapshot, Append> {
+    const stream = new DataStreams(
+      family,
+      this.send,
+      {
+        ...handlers,
+        onError: (error) => (handlers.onError ?? this.handlers.onError)?.(error),
+      },
+      this.options,
+    );
+    this.attached.add(stream);
+    if (this.isUp) stream.up();
+    return stream;
+  }
+
   /** The socket (re)authenticated: open everything held. */
   up() {
-    this.threads?.up();
+    this.isUp = true;
     this.events?.up();
+    for (const stream of this.attached) stream.up();
   }
 
   /** The socket dropped: everything held is stale until it is back. */
   down() {
-    this.threads?.down();
+    this.isUp = false;
     this.events?.down();
+    for (const stream of this.attached) stream.down();
   }
 
   /** Handle a frame if it belongs to a held kind of stream; true when it did. */
   receive(frame: Record<string, unknown>) {
-    return Boolean(this.threads?.receive(frame) || this.events?.receive(frame));
-  }
-
-  openThread(stream: ThreadStreamKey) {
-    if (!this.threads) throw Error('Pass threadStreams to hold thread views');
-    this.threads.open(stream);
-  }
-
-  leaveThread(stream: ThreadStreamKey) {
-    this.threads?.leave(stream);
-  }
-
-  heldThreads(): ThreadStreamKey[] {
-    return this.threads?.held() ?? [];
+    if (this.events?.receive(frame)) return true;
+    for (const stream of this.attached) if (stream.receive(frame)) return true;
+    return false;
   }
 
   openEventChannel(channel: EventStreamKey) {

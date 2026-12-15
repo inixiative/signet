@@ -12,11 +12,11 @@ A Signet is a revocable grant of authority, issued by an owner through Kingdom a
 | Inference capacity, for a Foundry | run on the owner's Claude, Codex or Muse login (`subscription.use`) or API key (`inference.create`), through the run actions |
 | Project rows | the Kingdom Projects the Signet is tied to: Kingdom picks the project, and its capacity pool, for an inference run from them, and attributes usage. A Signet with none is valid in every project. |
 
-Defined but not served yet: a project's Chorus. The `chorus.*` contracts are here ([docs/OPERATIONS.md](docs/OPERATIONS.md#chorus)); no Chorus host serves them today.
+Defined in `@inixiative/integrations`: provider-specific operation catalogs (Archive, GitHub, Chorus, Foundry conversations, models/subscriptions). `@inixiative/signet` holds only the provider-agnostic Signet protocol, proofs, pairing, grant/lens primitives, relayed-operation framing, data streams, and viewer relay.
 
 Each grant names exactly which operations it allows and what data comes back. The owner can widen, narrow or revoke it at any time, and the change applies on the next call. The holder signs each call with its own device key, and Kingdom checks the grant, runs or relays the call, meters it and records it. For data and tool calls the holder never sees the credential behind them. A subscription run is the one exception: Kingdom releases the login to the Foundry for that run (`releaseSubscription`). The intent is for Signets to bound everything an agent may do (deploys, publishing, driving a browser), which is granted today through each harness's permission settings.
 
-This package is the one implementation of that protocol. Kingdom uses it to verify, and Foundry, Archive and [KCP](https://github.com/inixiative/kcp) use it to present. Oracle and Chorus are Installation kinds here, ahead of their hosts. It holds the wire contracts, the DPoP proofs, device pairing, the credential files and a client that renews its own token.
+This package is the one implementation of that protocol. Kingdom uses it to verify, and installations and clients such as Foundry, Archive, Oracle, Chorus and [KCP](https://github.com/inixiative/kcp) use it to present. It holds the wire contracts, the DPoP proofs, device pairing, the credential files and a client that renews its own token.
 
 ```mermaid
 flowchart LR
@@ -115,8 +115,8 @@ The person approves `reviewCode` in Kingdom; `awaitSignet` returns once they do.
 | Grants, operation picks, lenses, `where` | `grantResourceSchema`, `resolveOperationPicks`, `pickCovers`, `composeGrantLensChain`, `projectOperationRows` | [docs/GRANTS.md](docs/GRANTS.md), [docs/VERBS.md](docs/VERBS.md) |
 | Installations: pairing, holding Signets, the socket, the viewer relay | `pairInstallation`, `holdInstallationSignets`, `InstallationSocket`, `installationPaths`, `ViewerRelay` | [docs/INSTALLATIONS.md](docs/INSTALLATIONS.md) |
 | Calling as a holder, including inference runs and subscription releases | `SignetClient`, `SignetHolders`, `requestSignet`, `awaitSignet`, `enrollSignet`, `holdPersonSignets` | [docs/INSTALLATIONS.md](docs/INSTALLATIONS.md#calling-with-a-signet) |
-| Declared and relayed operations (Archive, GitHub, conversations, Chorus) | `declaredOperationSchema`, `relayedOperationSchema`, `relayedOperationResult`, `relayedOperationRefusal` | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
-| Shared agent conversations | `SignetSocket`, `threadOperationSchema`, `conversationPermissionSchema` | [docs/CONVERSATIONS.md](docs/CONVERSATIONS.md) |
+| Generic relayed operations & extensions | `makeRelayedOperations`, `operationRequestFrameSchema`, `operationResponseFrameSchema`, `operationOutcomeSchema`, `relayedOperationResult`, `relayedOperationRefusal`, `InstallationSocketExtension` | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
+| Data streams & sockets | `SignetSocket`, `HolderStreams`, `DataStreams`, `dataStreamWireCloseReasonSchema` | [docs/INSTALLATIONS.md](docs/INSTALLATIONS.md) |
 | Integration events | `eventChannelMapSchema`, `EventStreamHandlers`, `integrationEventFieldSchema` | [docs/EVENTS.md](docs/EVENTS.md) |
 | Proofs and files | `createSignetProof`, `verifySignetProof`, `keyThumbprint`, `readPrivateJson`, `writePrivateJson` | below |
 

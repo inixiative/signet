@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  githubOperationSchema,
   narrowsOperations,
   OperationPickError,
   operationPickSchema,
@@ -11,9 +10,22 @@ import {
   resolveOperationPicks,
 } from '../src';
 
-/** A GitHub `repository`'s leaves as the catalog spells them: reads, then nested events. */
+/** Sample resource leaves: reads, writes, then nested events. */
 const repository = [
-  ...githubOperationSchema.options,
+  'commits.read',
+  'trees.read',
+  'blobs.read',
+  'pulls.read',
+  'pulls.commits.read',
+  'pulls.files.read',
+  'pulls.reviews.read',
+  'pulls.comments.read',
+  'issues.read',
+  'issues.comments.read',
+  'refs.create',
+  'commits.create',
+  'pulls.create',
+  'git.fetchToken.create',
   'events.pull_request.opened',
   'events.pull_request.review_requested',
   'events.issue_comment.created',

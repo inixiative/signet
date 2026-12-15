@@ -1,34 +1,5 @@
-import {
-  subscriptionContextSchema,
-  subscriptionInputSchema,
-  subscriptionOperationSchema,
-  subscriptionResultSchema,
-} from './subscription';
-
-export * from './subscription';
-
 import { z } from 'zod';
-import { archiveInputSchemas, archiveOperationSchema } from './archive';
-import {
-  chorusContextLimit,
-  chorusDeniedRefusals,
-  chorusDomainCountLimit,
-  chorusDomainIdSchema,
-  chorusEarlierMessagesSchema,
-  chorusInputSchemas,
-  chorusMaxDeadlineMs,
-  chorusMomentLimit,
-  chorusOperationContextSchema,
-  chorusOperationSchema,
-  chorusOperationTimeoutMs,
-  chorusProjectActivityActionSchema,
-  chorusRefusalSchema,
-  chorusResultSchemas,
-  chorusThreadKnowledgeSchema,
-  chorusToolObservationSchema,
-} from './chorus';
 import { type EventChannelMap, eventChannelMapSchema, eventChannelSchema } from './events';
-import { githubInputSchemas, githubOperationSchema } from './github';
 import {
   registeredResourceSchema,
   requestedResourceSchema,
@@ -36,26 +7,12 @@ import {
   signetResourceSchema,
 } from './grants';
 import { lensNarrowingSchema } from './lens';
-import {
-  foundryIdSchema,
-  threadDeniedRefusals,
-  threadFloorActionSchema,
-  threadInputSchemas,
-  threadOperationContextSchema,
-  threadOperationSchema,
-  threadRefusalSchema,
-  threadResultSchemas,
-  threadTextLimit,
-} from './threads';
 
-export * from './archive';
-export * from './chorus';
 export * from './events';
-export * from './github';
 export * from './grants';
 export * from './lens';
 export * from './operations';
-export * from './threads';
+export * from './relayedOperations';
 
 const token43 = /^[A-Za-z0-9_-]{43}$/;
 
@@ -192,8 +149,8 @@ const signetTerms = {
   expiresAt: z.iso.datetime().nullable(),
   maxRequests: z.number().int().min(1).max(100000).nullable(),
 };
-/** A local Foundry, Archive or Oracle known to Kingdom by its key. */
-export const installationKindSchema = z.enum(['foundry', 'archive', 'oracle', 'chorus']);
+/** An installation kind identifier known to Kingdom (provider-defined, e.g. lowercase slug). */
+export const installationKindSchema = z.string().regex(/^[a-z][a-z0-9-]{0,79}$/);
 export type InstallationKind = z.infer<typeof installationKindSchema>;
 /**
  * What a party asks for: resources by id, or by kind on the integration each names (review R8). A
@@ -247,17 +204,13 @@ export type RegistrationRequest = z.input<typeof registrationRequestSchema>;
 export type SignetRequest = z.infer<typeof signetRequestSchema>;
 export type SignetRequestResponse = z.infer<typeof signetRequestResponseSchema>;
 
-/** A local Archive names its sourceId; Kingdom binds every write through its Signets to it. */
-export const registerInstallationSchema = z
-  .strictObject({
-    kind: installationKindSchema,
-    name: z.string().trim().min(1).max(120),
-    sourceId: z.uuid().optional(),
-    publicKey: publicClientKeySchema,
-  })
-  .refine((value) => value.kind !== 'archive' || Boolean(value.sourceId), {
-    message: 'A local Archive registers with its sourceId',
-  });
+/** Register an Installation's key with Kingdom; `sourceId` is carried when the kind requires one. */
+export const registerInstallationSchema = z.strictObject({
+  kind: installationKindSchema,
+  name: z.string().trim().min(1).max(120),
+  sourceId: z.uuid().optional(),
+  publicKey: publicClientKeySchema,
+});
 /**
  * Kingdom's refusal when a key it retired (its Installation removed, or the key rotated away)
  * registers again. The client answers it with a new key.
@@ -331,16 +284,16 @@ export const requestAudienceSchema = z.enum(['inOrg', 'outside']);
 export type RequestAudience = z.infer<typeof requestAudienceSchema>;
 /**
  * Who a Signet's recipient is to the integration's owner. `owner`: the recipient, a person or an
- * integration, may manage the hosting integration, so on a Foundry it is the owner's own client, not
- * a member from outside. Kingdom decides it by its permission check; holding `prompt.resolve` says nothing about who someone is, since recipients
- * are never restricted. A Signet hosted on integrations of several owners reads as the least of them.
+ * integration, may manage the hosting integration, so it is the owner's own client rather than an
+ * outside member. Kingdom decides it by its permission check; a Signet hosted on integrations of
+ * several owners reads as the least of them.
  */
 export const recipientAudienceSchema = z.enum(['owner', ...requestAudienceSchema.options]);
 export type RecipientAudience = z.infer<typeof recipientAudienceSchema>;
 
 /**
- * A pending `signetRequest` that asks for a resource on one of the Installation's integrations: a
- * party asking to join one of a Foundry's conversations. The owner reviews it in Kingdom at `reviewUrl`.
+ * A pending `signetRequest` that asks for a resource on one of the Installation's integrations.
+ * The owner reviews it in Kingdom at `reviewUrl`.
  */
 export const hostedSignetRequestSchema = z.object({
   id: z.uuid(),
@@ -355,8 +308,8 @@ export const hostedSignetRequestSchema = z.object({
   }),
   terms: signetReviewProposalSchema,
   /**
-   * For each resource the request names whose provider id the host acts by (a conversation: its
-   * thread id), that id by resource id, so the host can say which thread is being asked for.
+   * For each resource the request names whose provider id the host acts by, that external id by
+   * resource id, so the host can identify which resource is being asked for.
    */
   resourceHandles: z.record(z.uuid(), z.string()),
   reviewUrl: kingdomLinkSchema,
@@ -388,18 +341,18 @@ export const installationSignetSchema = z.object({
   enrollmentId: z.uuid().nullable(),
   owner: ownerRefSchema,
   /**
-   * What the Signet reaches, each row on its own integration, so a holder knows, for example,
-   * which conversations it may open.
+   * What the Signet reaches, each row on its own integration, so a holder knows which resources it
+   * may access.
    */
   resources: grantsSchema,
   /** The event channels it holds; absent from a Kingdom that predates integration events. */
   eventChannels: eventChannelMapSchema.optional(),
 });
 /**
- * A Signet that reaches a resource on one of the Installation's integrations: a member of a
- * Foundry's conversations. `resources` lists only the rows on the Installation's integrations, each
- * naming which. For display and for cancelling a member's queued work once it is gone, never as an
- * admission gate: Kingdom admits every call.
+ * A Signet that reaches a resource on one of the Installation's integrations. `resources` lists
+ * only the rows on the Installation's integrations, each naming which. For display and for
+ * cancelling a holder's queued work once it is gone, never as an admission gate: Kingdom admits
+ * every call.
  */
 export const hostedSignetSchema = z.object({
   signetId: z.uuid(),
@@ -440,10 +393,10 @@ export const signetDescriptionResourceSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   kind: z.string(),
-  /** The provider's own id, sent only where the holder acts by it: a conversation's thread id. */
+  /** The provider's own id, sent only where the holder acts by it. */
   externalId: z.string().optional(),
   integrationId: z.uuid(),
-  /** The integration's provider family (`github`, `anthropic`…): the description has no host. */
+  /** The integration's provider key: the description has no host. */
   provider: z.string(),
   lens: lensNarrowingSchema.optional(),
 });
@@ -473,7 +426,7 @@ const holderPersonSchema = z.object({
   email: z.string(),
 });
 /**
- * `access/describe`'s `holder` for an Integration-held Signet (an Installation such as a Foundry):
+ * `access/describe`'s `holder` for an Integration-held Signet (an Installation):
  * the integration, its owner, who issued the Signet, and where to manage it in Kingdom.
  */
 export const signetHolderSchema = z.object({
@@ -492,53 +445,15 @@ export const signetHolderSchema = z.object({
 export type SignetHolder = z.infer<typeof signetHolderSchema>;
 
 /**
- * Wire keys carried by catalog provider operations whose schemas live in `@inixiative/integrations`
- * (Slack `messages.replies.read` `ts`, Linear `issues.read`/`issues.history.read` `issueId`).
- * Kept size-bounded here so each provider's own operation schema validates exact syntax.
+ * Common envelope fields every `access/execute` call carries; operation-specific fields pass
+ * through here and are validated strictly by each provider's operation schema in Kingdom.
  */
-export const catalogOperationInputFields = {
-  ts: z.string().min(1).max(64).optional(),
-  issueId: z.string().min(1).max(128).optional(),
-} as const;
-
-/** Operation-specific fields; Kingdom validates each against the operation it names. */
-export const accessInputSchema = z.strictObject({
-  ...subscriptionInputSchema.partial().shape,
-  ...archiveInputSchemas['documents.read'].partial().shape,
-  ...archiveInputSchemas['documents.entries.read'].partial().shape,
-  ...archiveInputSchemas['documents.search'].partial().shape,
-  ...archiveInputSchemas['sessions.write'].partial().shape,
-  ...githubInputSchemas['commits.read'].partial().shape,
-  ...githubInputSchemas['pulls.commits.read'].partial().shape,
-  ...githubInputSchemas['issues.read'].partial().shape,
-  ...githubInputSchemas['refs.create'].partial().shape,
-  ...githubInputSchemas['commits.create'].partial().shape,
-  ...githubInputSchemas['pulls.create'].partial().shape,
-  ...catalogOperationInputFields,
-  resourceId: z.uuid(),
-  limit: z.number().int().min(1).max(50).default(20),
-  postId: z.uuid().optional(),
-  text: z.string().min(1).max(threadTextLimit).optional(),
-  inReplyTo: foundryIdSchema.optional(),
-  aside: threadInputSchemas['thread.prompt'].shape.aside,
-  afterSeq: z.number().int().min(0).optional(),
-  floor: threadFloorActionSchema.optional(),
-  promptId: foundryIdSchema.optional(),
-  answer: threadInputSchemas['prompt.resolve'].shape.answer.optional(),
-  sourceThreadId: foundryIdSchema.optional(),
-  moment: z.string().min(1).max(chorusMomentLimit).optional(),
-  threadState: z.string().max(chorusContextLimit).optional(),
-  threadKnowledge: chorusThreadKnowledgeSchema.optional(),
-  domains: z.array(chorusDomainIdSchema).min(1).max(chorusDomainCountLimit).optional(),
-  earlier: chorusEarlierMessagesSchema.optional(),
-  deadlineMs: z.number().int().min(1_000).max(chorusMaxDeadlineMs).optional(),
-  rosterRevision: z.string().min(1).max(128).optional(),
-  observations: z.array(chorusToolObservationSchema).max(chorusDomainCountLimit).optional(),
-  workSummary: z.string().min(1).max(chorusMomentLimit).optional(),
-  domain: chorusDomainIdSchema.optional(),
-  callId: z.uuid().optional(),
-  activity: chorusProjectActivityActionSchema.optional(),
-});
+export const accessInputSchema = z
+  .object({
+    resourceId: z.uuid(),
+    limit: z.number().int().min(1).max(50).default(20),
+  })
+  .loose();
 export const accessRequestSchema = z.strictObject({
   requestId: z.uuid(),
   taskId: z.uuid().optional(),
@@ -552,276 +467,6 @@ export type AccessRequest = z.infer<typeof accessRequestSchema>;
 /** What a caller sends: fields with a default (`input.limit`) may be left out. */
 export type AccessRequestInput = z.input<typeof accessRequestSchema>;
 export const accessResultSchema = z.object({ executionId: z.uuid(), result: z.unknown() });
-
-/**
- * Every operation a contract in this package declares (`threads.ts`, `chorus.ts`, `archive.ts`,
- * `github.ts`, `subscription.ts`), and the input each takes. Kingdom's `access/execute` check, its catalog and its
- * dispatch read these, so a new operation is added here and nowhere else. Operation names are
- * unique across contracts.
- */
-export const declaredOperationSchema = z.enum([
-  ...subscriptionOperationSchema.options,
-  ...threadOperationSchema.options,
-  ...chorusOperationSchema.options,
-  ...archiveOperationSchema.options,
-  ...githubOperationSchema.options,
-]);
-export type DeclaredOperation = z.infer<typeof declaredOperationSchema>;
-export const operationInputSchemas = {
-  'subscription.use': subscriptionInputSchema,
-  ...threadInputSchemas,
-  ...chorusInputSchemas,
-  ...archiveInputSchemas,
-  ...githubInputSchemas,
-} as const satisfies Record<DeclaredOperation, z.ZodObject>;
-export type OperationInput<O extends DeclaredOperation> = z.infer<
-  (typeof operationInputSchemas)[O]
->;
-
-/** The `access/execute` input keys a declared operation takes, besides `resourceId` and `limit`. */
-export const operationInputKeys = <O extends DeclaredOperation>(operation: O) =>
-  Object.keys(operationInputSchemas[operation].shape) as (keyof OperationInput<O>)[];
-
-/**
- * A declared operation's input, taken from an `access/execute` input: exactly the keys that
- * operation takes (no `resourceId`, no `limit`). Kingdom builds `operation.request` frames and
- * Archive calls with it.
- */
-export const operationInputFromAccess = <O extends DeclaredOperation>(
-  operation: O,
-  input: AccessRequest['input'],
-) => {
-  const schema = operationInputSchemas[operation];
-  const picked = Object.fromEntries(
-    Object.keys(schema.shape).flatMap((key) =>
-      key in input ? [[key, input[key as keyof typeof input]]] : [],
-    ),
-  );
-  return schema.safeParse(picked) as z.ZodSafeParseResult<OperationInput<O>>;
-};
-
-/**
- * The operations Kingdom relays to an Installation over its socket (a `delivery: 'installationSocket'`
- * provider's), each with its contract below, keyed by operation as `operationInputSchemas` is. Kingdom
- * admits the call, sends `operation.request`, waits `relayedOperationTimeoutMs` for the host's
- * `operation.response` and reads it by the operation's result and refusals. A relayed operation is
- * added here and nowhere else. `thread.subscribe` is relayed but not declared: it opens a member's
- * live view of a thread and is admitted as `thread.read`.
- */
-export const relayedOperationSchema = z.enum([
-  ...subscriptionOperationSchema.options,
-  ...threadOperationSchema.options,
-  'thread.subscribe',
-  ...chorusOperationSchema.options,
-]);
-export type RelayedOperation = z.infer<typeof relayedOperationSchema>;
-
-/** The `input` each relayed operation's request carries: a declared operation's own input. */
-export const relayedOperationInputSchemas = {
-  'subscription.use': subscriptionInputSchema,
-  ...threadInputSchemas,
-  'thread.subscribe': z.strictObject({}),
-  ...chorusInputSchemas,
-} as const satisfies Record<RelayedOperation, z.ZodObject>;
-export type RelayedOperationInput<O extends RelayedOperation> = z.infer<
-  (typeof relayedOperationInputSchemas)[O]
->;
-
-/** The fields each relayed operation's request carries beside the common ones, flat on the frame. */
-export const relayedOperationContextSchemas = {
-  'subscription.use': subscriptionContextSchema,
-  'thread.read': threadOperationContextSchema,
-  'thread.prompt': threadOperationContextSchema,
-  'thread.floor': threadOperationContextSchema,
-  'prompt.resolve': threadOperationContextSchema,
-  'thread.subscribe': threadOperationContextSchema,
-  'chorus.advise': chorusOperationContextSchema,
-  'chorus.guard': chorusOperationContextSchema,
-  'chorus.brief': chorusOperationContextSchema,
-  'chorus.consumed': chorusOperationContextSchema,
-  'chorus.milestone': chorusOperationContextSchema,
-  'chorus.handBack': chorusOperationContextSchema,
-  'chorus.checkIn': chorusOperationContextSchema,
-  'chorus.review': chorusOperationContextSchema,
-  'chorus.conventions': chorusOperationContextSchema,
-  'chorus.debugReason': chorusOperationContextSchema,
-  'chorus.projectActivity': chorusOperationContextSchema,
-} as const satisfies Record<RelayedOperation, z.ZodObject>;
-export type RelayedOperationContext<O extends RelayedOperation> = z.infer<
-  (typeof relayedOperationContextSchemas)[O]
->;
-
-/** What the host answers each relayed operation with. */
-export const relayedOperationResultSchemas = {
-  'subscription.use': subscriptionResultSchema,
-  ...threadResultSchemas,
-  ...chorusResultSchemas,
-} as const satisfies Record<RelayedOperation, z.ZodType>;
-export type RelayedOperationResult<O extends RelayedOperation> = z.infer<
-  (typeof relayedOperationResultSchemas)[O]
->;
-
-/**
- * The refusals every relayed operation has, because the socket answers them itself: a request it
- * could not read (`invalid_request`) and an error inside the host, or no handler (`failed`). Kingdom
- * records both as `failed`.
- */
-export const relayedOperationCommonRefusals = ['invalid_request', 'failed'] as const;
-export type RelayedOperationCommonRefusal = (typeof relayedOperationCommonRefusals)[number];
-
-/** Why the host may refuse each relayed operation; each includes `relayedOperationCommonRefusals`. */
-export const relayedOperationRefusals = {
-  'subscription.use': z.enum([
-    ...relayedOperationCommonRefusals,
-    'needs_login',
-    'unsupported_model',
-  ]),
-  'thread.read': threadRefusalSchema,
-  'thread.prompt': threadRefusalSchema,
-  'thread.floor': threadRefusalSchema,
-  'prompt.resolve': threadRefusalSchema,
-  'thread.subscribe': threadRefusalSchema,
-  'chorus.advise': chorusRefusalSchema,
-  'chorus.guard': chorusRefusalSchema,
-  'chorus.brief': chorusRefusalSchema,
-  'chorus.consumed': chorusRefusalSchema,
-  'chorus.milestone': chorusRefusalSchema,
-  'chorus.handBack': chorusRefusalSchema,
-  'chorus.checkIn': chorusRefusalSchema,
-  'chorus.review': chorusRefusalSchema,
-  'chorus.conventions': chorusRefusalSchema,
-  'chorus.debugReason': chorusRefusalSchema,
-  'chorus.projectActivity': chorusRefusalSchema,
-} as const satisfies Record<
-  RelayedOperation,
-  z.ZodEnum<{ [C in RelayedOperationCommonRefusal]: C } & Record<string, string>>
->;
-export type RelayedOperationRefusalCode<O extends RelayedOperation = RelayedOperation> = z.infer<
-  (typeof relayedOperationRefusals)[O]
->;
-
-/**
- * The refusals Kingdom records as `AccessExecution.status = 'denied'`, per relayed operation; any
- * other refusal is `failed`.
- */
-export const relayedOperationDeniedRefusals = {
-  'subscription.use': ['needs_login', 'unsupported_model'],
-  'thread.read': threadDeniedRefusals,
-  'thread.prompt': threadDeniedRefusals,
-  'thread.floor': threadDeniedRefusals,
-  'prompt.resolve': threadDeniedRefusals,
-  'thread.subscribe': threadDeniedRefusals,
-  'chorus.advise': chorusDeniedRefusals,
-  'chorus.guard': chorusDeniedRefusals,
-  'chorus.brief': chorusDeniedRefusals,
-  'chorus.consumed': chorusDeniedRefusals,
-  'chorus.milestone': chorusDeniedRefusals,
-  'chorus.handBack': chorusDeniedRefusals,
-  'chorus.checkIn': chorusDeniedRefusals,
-  'chorus.review': chorusDeniedRefusals,
-  'chorus.conventions': chorusDeniedRefusals,
-  'chorus.debugReason': chorusDeniedRefusals,
-  'chorus.projectActivity': chorusDeniedRefusals,
-} as const satisfies { [O in RelayedOperation]: readonly RelayedOperationRefusalCode<O>[] };
-
-/**
- * How long Kingdom waits for each relayed operation's answer, and so the lease its execution row is
- * admitted with. Past it the call is `unknown` (`host_timeout`, 504) and a late answer is dropped;
- * the host has no deadline of its own.
- */
-export const relayedOperationTimeoutMs: Record<RelayedOperation, number> = {
-  'subscription.use': 120000,
-  'thread.read': 15_000,
-  'thread.prompt': 15_000,
-  'thread.floor': 15_000,
-  'prompt.resolve': 15_000,
-  'thread.subscribe': 15_000,
-  ...chorusOperationTimeoutMs,
-};
-
-export type OperationRequestFrame<O extends RelayedOperation> = {
-  type: 'operation.request';
-  /** The `AccessExecution` id: one per admitted call, and the id the answer carries back. */
-  requestId: string;
-  signetId: string;
-  /** The Signet revision Kingdom admitted the call under. */
-  acceptedRevision: number;
-  operation: O;
-  input: RelayedOperationInput<O>;
-} & RelayedOperationContext<O>;
-
-/**
- * Kingdom → host over the Installation socket: one admitted call of a relayed operation, keyed by
- * `type` as every Kingdom → host frame is. Flat: the common fields, the operation's context fields,
- * the operation and its input. The host trusts it (Kingdom's admission is the membership check) and
- * answers with `operation.response` carrying the same `requestId`.
- */
-export const operationRequestFrameSchema = <O extends RelayedOperation>(
-  operation: O,
-): z.ZodType<OperationRequestFrame<O>> =>
-  z.strictObject({
-    type: z.literal('operation.request'),
-    requestId: z.uuid(),
-    signetId: z.uuid(),
-    acceptedRevision: z.number().int().min(1),
-    ...relayedOperationContextSchemas[operation].shape,
-    operation: z.literal(operation),
-    input: relayedOperationInputSchemas[operation],
-  }) as unknown as z.ZodType<OperationRequestFrame<O>>;
-
-const operationOutcomeSchema = <R extends z.ZodType, C extends z.ZodType<string>>(
-  result: R,
-  refusal: C,
-) =>
-  z.discriminatedUnion('ok', [
-    z.strictObject({ ok: z.literal(true), result }),
-    z.strictObject({
-      ok: z.literal(false),
-      refusal,
-      message: z.string().max(500).optional(),
-    }),
-  ]);
-
-export type OperationResponseFrame<O extends RelayedOperation> = {
-  action: 'operation.response';
-  requestId: string;
-  outcome: RelayedOperationOutcome<O>;
-};
-
-/**
- * Host → Kingdom: the answer to one `operation.request`, keyed by `action` as every host → Kingdom
- * frame is, read by the operation that was asked.
- */
-export const operationResponseFrameSchema = <O extends RelayedOperation>(
-  operation: O,
-): z.ZodType<OperationResponseFrame<O>> =>
-  z.strictObject({
-    action: z.literal('operation.response'),
-    requestId: z.uuid(),
-    outcome: operationOutcomeSchema(
-      relayedOperationResultSchemas[operation],
-      relayedOperationRefusals[operation],
-    ),
-  }) as unknown as z.ZodType<OperationResponseFrame<O>>;
-/** The response envelope before Kingdom knows which request it answers. */
-export const operationResponseEnvelopeSchema = z.strictObject({
-  action: z.literal('operation.response'),
-  requestId: z.uuid(),
-  outcome: operationOutcomeSchema(z.unknown(), z.string().min(1).max(80)),
-});
-export type OperationResponseEnvelope = z.infer<typeof operationResponseEnvelopeSchema>;
-export type RelayedOperationOutcome<O extends RelayedOperation> =
-  | { ok: true; result: RelayedOperationResult<O> }
-  | { ok: false; refusal: RelayedOperationRefusalCode<O>; message?: string };
-
-/** A host's answer to a relayed operation: its result. */
-export const relayedOperationResult = <R>(result: R) => ({ ok: true as const, result });
-/** A host's refusal of a relayed operation, its message cut to 500 characters. */
-export const relayedOperationRefusal = <C extends string>(refusal: C, message?: string) => ({
-  ok: false as const,
-  refusal,
-  ...(message ? { message: message.slice(0, 500) } : {}),
-});
 
 /**
  * Viewer frames: Kingdom forwards a browser's requests for an Installation's own web viewer over the

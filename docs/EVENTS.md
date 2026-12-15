@@ -19,7 +19,7 @@ They are read per entry: an integration or channel this package can't read is dr
 
 `SignetSocket` takes `eventStreams` (`EventStreamHandlers`) and holds a channel by its resource: `openEventChannel(resourceId)`, `leaveEventChannel(resourceId)`, `heldEventChannels()`. `InstallationSocket` takes the same for the Signets an installation holds, keyed `{ signetId, resourceId }`.
 
-Each channel is one `accessEvents` stream on the same socket that carries thread streams, run by the same code (`DataStreams`, wired once for both sockets by `HolderStreams`).
+Each channel is one `accessEvents` stream on the same socket that carries any attached stream families (`attachDataStreams`), run by the same code (`DataStreams`, wired once for both sockets by `HolderStreams`).
 
 | What happens | What the socket does |
 | --- | --- |
@@ -34,7 +34,7 @@ Each channel is one `accessEvents` stream on the same socket that carries thread
 - A close reason is about the holder's own Signet. `revoked`, `revised`, `expired` and `enrollmentRevoked` never describe anything else. A change elsewhere closes a stream as `unauthorized`, with no further reason, once nothing admits it.
 - A refused presentation is reported as a `SignetPresentationRefused` error.
 
-**Pacing.** Kingdom closes a socket that sends more than 120 frames in ten seconds, so opens are paced at ten per two and a half seconds for each kind of stream (`openBurst`, `openWindowMs` on either socket). A holder of many channels sees them open over a few windows, after every reconnect too. Thread streams are paced the same way. Leaves are not paced, so leaving more than about a hundred streams at once costs a reconnect.
+**Pacing.** Kingdom closes a socket that sends more than 120 frames in ten seconds, so opens are paced at ten per two and a half seconds for each kind of stream (`openBurst`, `openWindowMs` on either socket). A holder of many channels sees them open over a few windows, after every reconnect too. Other stream families are paced the same way. Leaves are not paced, so leaving more than about a hundred streams at once costs a reconnect.
 
 ## Live only
 
@@ -42,7 +42,7 @@ A channel's snapshot is always empty, and nothing is replayed. `onEvent(channel,
 
 ## Gaps
 
-A thread stream whose `seq` jumps reopens for a fresh snapshot, which holds what it missed. A channel's snapshot holds nothing, so every append is delivered whatever its `seq`, and a `seq` that isn't the next one is reported: `onGap(channel, { after, seq })`, just before the event that showed it.
+A snapshot-backed stream family whose `seq` jumps reopens for a fresh snapshot, which holds what it missed. A channel's snapshot holds nothing, so every append is delivered whatever its `seq`, and a `seq` that isn't the next one is reported: `onGap(channel, { after, seq })`, just before the event that showed it.
 
 A gap means one of two things this package can't tell apart:
 
@@ -51,7 +51,7 @@ A gap means one of two things this package can't tell apart:
 
 A reconnect reports no gap; it shows as `onOpened`.
 
-Frames are handled one at a time, so a slow handler holds back the ones behind it. Past `maxQueuedFrames` waiting (1,000 unless set on the socket), appends are dropped, reported once through `onError`, and show as a gap on a channel or a resync on a thread, at the next append or once the handlers have caught up.
+Frames are handled one at a time, so a slow handler holds back the ones behind it. Past `maxQueuedFrames` waiting (1,000 unless set on the socket), appends are dropped, reported once through `onError`, and show as a gap on a channel or a resync on a snapshot-backed stream, at the next append or once the handlers have caught up.
 
 ## Duplicates
 
