@@ -30,9 +30,8 @@ describe('the GitHub repository contract', () => {
       'pulls.reviewThreads.read',
       'issues.read',
       'issues.comments.read',
-      'trees.create',
-      'commits.create',
       'refs.create',
+      'commits.create',
       'pulls.create',
       'git.fetchToken.create',
     ]);
@@ -49,9 +48,13 @@ describe('the GitHub repository contract', () => {
     expect(operationInputKeys('pulls.reviewThreads.read')).toEqual(['pullNumber', 'cursor']);
     expect(operationInputKeys('issues.read')).toEqual(['issueNumber']);
     expect(operationInputKeys('issues.comments.read')).toEqual(['issueNumber', 'cursor']);
-    expect(operationInputKeys('trees.create')).toEqual(['baseTree', 'treeEntries']);
-    expect(operationInputKeys('commits.create')).toEqual(['message', 'tree', 'parents']);
-    expect(operationInputKeys('refs.create')).toEqual(['ref', 'objectId']);
+    expect(operationInputKeys('refs.create')).toEqual(['branch', 'objectId']);
+    expect(operationInputKeys('commits.create')).toEqual([
+      'branch',
+      'expectedHeadSha',
+      'message',
+      'changes',
+    ]);
     expect(operationInputKeys('pulls.create')).toEqual(['title', 'body', 'head', 'base', 'draft']);
   });
 
@@ -66,41 +69,50 @@ describe('the GitHub repository contract', () => {
       expect(accessInputSchema.safeParse({ resourceId, objectId }).success).toBe(false);
   });
 
-  test('docs-PR write inputs reject unsafe branch refs, branch names, reserved git paths and oversized payloads', () => {
+  test('write inputs reject unsafe branch names, reserved git paths, duplicate paths, blank headlines and oversized payloads', () => {
     expect(
       operationInputFromAccess(
         'refs.create',
-        accessInputSchema.parse({ resourceId, ref: 'refs/heads/oracle/docs-update', objectId: a }),
+        accessInputSchema.parse({ resourceId, branch: 'oracle/docs-update', objectId: a }),
       ),
-    ).toMatchObject({ success: true, data: { ref: 'refs/heads/oracle/docs-update', objectId: a } });
-    for (const ref of [
-      'refs/tags/v1',
-      'refs/heads/../main',
-      'refs/heads/a//b',
-      'refs/heads/x.lock',
-      'refs/heads/a.lock/b',
-      'refs/heads/@',
-      'refs/heads/HEAD',
-      'refs/heads/%2e%2e',
-      'refs/heads/a#b',
-    ])
-      expect(accessInputSchema.safeParse({ resourceId, ref }).success).toBe(false);
-    for (const head of ['../main', '.hidden', 'branch.lock', 'a.lock/b', 'a b', '@', 'HEAD'])
-      expect(accessInputSchema.safeParse({ resourceId, head }).success).toBe(false);
+    ).toMatchObject({
+      success: true,
+      data: { branch: 'oracle/docs-update', objectId: a },
+    });
+    for (const branch of [
+      '../main',
+      '.hidden',
+      'a//b',
+      'branch.lock',
+      'a.lock/b',
+      'a b',
+      '@',
+      'HEAD',
+      'refs/heads/main',
+      '%2e%2e',
+      'a#b',
+    ]) {
+      expect(accessInputSchema.safeParse({ resourceId, branch }).success).toBe(false);
+      expect(accessInputSchema.safeParse({ resourceId, head: branch }).success).toBe(false);
+    }
     expect(
       operationInputFromAccess(
-        'trees.create',
+        'commits.create',
         accessInputSchema.parse({
           resourceId,
-          baseTree: a,
-          treeEntries: [{ path: 'docs/guide.md', content: '# Guide\n' }],
+          branch: 'oracle/docs-update',
+          expectedHeadSha: a,
+          message: 'docs: update guide',
+          changes: [{ path: 'docs/guide.md', content: '# Guide\n' }],
         }),
       ),
     ).toMatchObject({
       success: true,
       data: {
-        baseTree: a,
-        treeEntries: [{ path: 'docs/guide.md', mode: '100644', content: '# Guide\n' }],
+        branch: 'oracle/docs-update',
+        expectedHeadSha: a,
+        message: 'docs: update guide',
+        changes: [{ path: 'docs/guide.md', content: '# Guide\n' }],
       },
     });
     for (const path of [
@@ -116,25 +128,38 @@ describe('the GitHub repository contract', () => {
       '.gitmodules',
       '.github/workflows/ci.yml',
       '.GitHub/Workflows/pwn.yml',
+      'CODEOWNERS',
+      '.github/CODEOWNERS',
+      'docs/CODEOWNERS',
+      'docs/codeowners',
       'a\u0001b',
       'a\u202eb.md',
     ])
       expect(
         accessInputSchema.safeParse({
           resourceId,
-          treeEntries: [{ path, content: 'x' }],
+          changes: [{ path, content: 'x' }],
         }).success,
       ).toBe(false);
     expect(
       accessInputSchema.safeParse({
         resourceId,
-        treeEntries: [{ path: 'docs/a.md', mode: '100755', content: 'x' }],
+        changes: [
+          { path: 'docs/a.md', content: 'x' },
+          { path: 'docs/a.md', content: null },
+        ],
       }).success,
     ).toBe(false);
     expect(
       accessInputSchema.safeParse({
         resourceId,
-        treeEntries: Array.from({ length: 5 }, (_, i) => ({
+        message: '   \nbody only',
+      }).success,
+    ).toBe(false);
+    expect(
+      accessInputSchema.safeParse({
+        resourceId,
+        changes: Array.from({ length: 5 }, (_, i) => ({
           path: `docs/big-${i}.md`,
           content: 'x'.repeat(110_000),
         })),
@@ -147,14 +172,14 @@ describe('the GitHub repository contract', () => {
     const rowModels = {
       RepositoryCall: {},
       RepositoryCommitCall: { sha: str },
-      RepositoryTreeEntryCall: { path: str },
-      RepositoryRefCall: { ref: str },
+      RepositoryRefCall: { branch: str },
+      RepositoryFileChangeCall: { branch: str, path: str },
       RepositoryPullCall: { head: str, base: str },
     };
     const perOp: Partial<Record<string, keyof typeof rowModels>> = {
       'commits.read': 'RepositoryCommitCall',
-      'trees.create': 'RepositoryTreeEntryCall',
       'refs.create': 'RepositoryRefCall',
+      'commits.create': 'RepositoryFileChangeCall',
       'pulls.create': 'RepositoryPullCall',
     };
     const base = createOperationsLens({
@@ -190,14 +215,24 @@ describe('the GitHub repository contract', () => {
         mapDefaults: {
           [operationsMapName]: {
             models: {
-              RepositoryTreeEntryCall: {
-                where: { field: 'path', operator: Operator.startsWith, value: 'docs/' },
-              },
               RepositoryRefCall: {
-                where: { field: 'ref', operator: Operator.startsWith, value: 'refs/heads/oracle/' },
+                where: { field: 'branch', operator: Operator.startsWith, value: 'oracle/' },
+              },
+              RepositoryFileChangeCall: {
+                where: {
+                  all: [
+                    { field: 'branch', operator: Operator.startsWith, value: 'oracle/' },
+                    { field: 'path', operator: Operator.startsWith, value: 'docs/' },
+                  ],
+                },
               },
               RepositoryPullCall: {
-                where: { field: 'head', operator: Operator.startsWith, value: 'oracle/' },
+                where: {
+                  all: [
+                    { field: 'head', operator: Operator.startsWith, value: 'oracle/' },
+                    { field: 'base', operator: Operator.equals, value: 'main' },
+                  ],
+                },
               },
             },
           },

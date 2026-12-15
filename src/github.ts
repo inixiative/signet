@@ -8,11 +8,11 @@ import { cursorSchema, type OperationScope, validateOperationsInScope } from './
  * account; each repository it reaches is a `repository` resource, named `owner/name`. Kingdom admits
  * each call through a Signet and reads or writes the repository with the integration's credential.
  * Row-filterable operations carry typed call rows (`repositoryCallRows`) so a Signet lens can pin
- * exact commit SHAs (`commits.read`: `{ sha }`), writable paths (`trees.create`: `{ path }`),
- * branch refs (`refs.create`: `{ ref }`), or PR branch targets (`pulls.create`: `{ head, base }`).
- *
- * Note: a `trees.create` `path` pin constrains the entries written in that tree call (not
- * `baseTree`), so a PR still relies on human review to verify base-branch diff scope.
+ * exact commit SHAs (`commits.read`: `{ sha }`), new branch refs (`refs.create`: `{ branch }`),
+ * file commits on a branch (`commits.create`: `{ branch, path }`), or PR branch targets
+ * (`pulls.create`: `{ head, base }`). Every write operation is a single atomic GitHub API call
+ * carrying explicit branch and path fields directly so composed Signet lenses enforce branch- and
+ * path-scoped writes without cutouts.
  */
 export const repositoryResourceKind = 'repository';
 
@@ -30,7 +30,8 @@ const hasControlOrBidi = (text: string, rejectSpace = false): boolean => {
 };
 
 const isSafeGitBranchName = (name: string): boolean => {
-  if (name === '@' || name === 'HEAD' || name.endsWith('.')) return false;
+  if (name === '@' || name === 'HEAD' || name.endsWith('.') || name.startsWith('refs/'))
+    return false;
   if (name.includes('..') || name.includes('@{')) return false;
   if (/[~^:?*[\\#%$]/.test(name) || hasControlOrBidi(name, true)) return false;
   return name
@@ -46,27 +47,28 @@ export const gitBranchNameSchema = z
   .max(200)
   .refine(isSafeGitBranchName, 'Invalid Git branch name');
 
-export const gitBranchRefSchema = z
-  .string()
-  .refine(
-    (ref) =>
-      ref.startsWith('refs/heads/') &&
-      gitBranchNameSchema.safeParse(ref.slice('refs/heads/'.length)).success,
-    'Branch ref must be refs/heads/<branch>',
-  );
-
 const isReservedGitSegment = (segment: string): boolean => {
   const normalized = segment.toLowerCase().replace(/\.+$/, '');
   return normalized === '.git' || normalized === '.gitmodules' || /^git~\d+$/.test(normalized);
+};
+
+const isCodeownersPath = (segments: readonly string[]): boolean => {
+  const first = segments[0]?.toLowerCase();
+  const second = segments[1]?.toLowerCase();
+  if (segments.length === 1) return first === 'codeowners';
+  if (segments.length === 2)
+    return (first === '.github' || first === 'docs') && second === 'codeowners';
+  return false;
 };
 
 const isSafeRepositoryFilePath = (path: string): boolean => {
   if (path.includes('\\') || hasControlOrBidi(path)) return false;
   const segments = path.split('/');
   if (
-    segments.length >= 2 &&
-    segments[0]?.toLowerCase() === '.github' &&
-    segments[1]?.toLowerCase() === 'workflows'
+    isCodeownersPath(segments) ||
+    (segments.length >= 2 &&
+      segments[0]?.toLowerCase() === '.github' &&
+      segments[1]?.toLowerCase() === 'workflows')
   )
     return false;
   return segments.every(
@@ -75,19 +77,30 @@ const isSafeRepositoryFilePath = (path: string): boolean => {
   );
 };
 
-const gitTreeCreateEntrySchema = z.strictObject({
+const gitFileChangeSchema = z.strictObject({
   path: z.string().min(1).max(512).refine(isSafeRepositoryFilePath, 'Invalid repository file path'),
-  mode: z.literal('100644').default('100644'),
-  /** UTF-8 file content to write, or `null` to delete the path from `baseTree`. */
+  /** UTF-8 file content to write, or `null` to delete the path from the branch. */
   content: z.string().max(120_000).nullable(),
 });
-const gitTreeCreateEntriesSchema = z
-  .array(gitTreeCreateEntrySchema)
+const gitFileChangesSchema = z
+  .array(gitFileChangeSchema)
   .min(1)
   .max(50)
   .refine(
-    (entries) => entries.reduce((sum, entry) => sum + (entry.content?.length ?? 0), 0) <= 512_000,
-    'Tree entries exceed 512 KB total content limit',
+    (changes) => new Set(changes.map((change) => change.path)).size === changes.length,
+    'File changes must not repeat a path',
+  )
+  .refine(
+    (changes) => changes.reduce((sum, change) => sum + (change.content?.length ?? 0), 0) <= 512_000,
+    'File changes exceed 512 KB total content limit',
+  );
+const gitCommitMessageSchema = z
+  .string()
+  .min(1)
+  .max(4000)
+  .refine(
+    (value) => (value.split('\n')[0]?.trim().length ?? 0) > 0,
+    'Commit message headline must not be blank',
   );
 const githubNumberSchema = z.number().int().positive();
 
@@ -102,9 +115,8 @@ export const githubOperationSchema = z.enum([
   'pulls.reviewThreads.read',
   'issues.read',
   'issues.comments.read',
-  'trees.create',
-  'commits.create',
   'refs.create',
+  'commits.create',
   'pulls.create',
   'git.fetchToken.create',
 ]);
@@ -120,9 +132,8 @@ export const githubOperationNames: Record<GithubOperation, string> = {
   'pulls.reviewThreads.read': 'Read review threads and inline comments on a pull request',
   'issues.read': 'Read a repository issue and its edit history',
   'issues.comments.read': 'Read comments on a repository issue or pull request',
-  'trees.create': 'Create a Git tree over a base tree',
-  'commits.create': 'Create a Git commit object',
   'refs.create': 'Create a new branch reference',
+  'commits.create': 'Commit file changes directly onto a branch',
   'pulls.create': 'Open a pull request',
   'git.fetchToken.create': 'Mint a short-lived read-only Git fetch token for this repository',
 };
@@ -153,18 +164,15 @@ export const githubInputSchemas = {
     issueNumber: githubNumberSchema,
     cursor: cursorSchema.optional(),
   }),
-  'trees.create': z.strictObject({
-    baseTree: gitObjectIdSchema,
-    treeEntries: gitTreeCreateEntriesSchema,
+  'refs.create': z.strictObject({
+    branch: gitBranchNameSchema,
+    objectId: gitObjectIdSchema,
   }),
   'commits.create': z.strictObject({
-    message: z.string().min(1).max(4000),
-    tree: gitObjectIdSchema,
-    parents: z.array(gitObjectIdSchema).min(1).max(2),
-  }),
-  'refs.create': z.strictObject({
-    ref: gitBranchRefSchema,
-    objectId: gitObjectIdSchema,
+    branch: gitBranchNameSchema,
+    expectedHeadSha: gitObjectIdSchema,
+    message: gitCommitMessageSchema,
+    changes: gitFileChangesSchema,
   }),
   'pulls.create': z.strictObject({
     title: z.string().min(1).max(256),
@@ -178,8 +186,8 @@ export const githubInputSchemas = {
 
 const repositoryFilterableFields: Partial<Record<GithubOperation, readonly string[]>> = {
   'commits.read': ['sha'],
-  'trees.create': ['path'],
-  'refs.create': ['ref'],
+  'refs.create': ['branch'],
+  'commits.create': ['branch', 'path'],
   'pulls.create': ['head', 'base'],
 };
 
@@ -238,19 +246,21 @@ export const repositoryCallRows = (
   switch (operation) {
     case 'commits.read':
       return [{ sha: String(input.objectId ?? '') }];
-    case 'trees.create': {
-      const entries = Array.isArray(input.treeEntries) ? input.treeEntries : [];
-      return entries.length > 0
-        ? entries.map((entry) => ({
+    case 'refs.create':
+      return [{ branch: String(input.branch ?? '') }];
+    case 'commits.create': {
+      const branch = String(input.branch ?? '');
+      const changes = Array.isArray(input.changes) ? input.changes : [];
+      return changes.length > 0
+        ? changes.map((change) => ({
+            branch,
             path:
-              entry && typeof entry === 'object' && 'path' in entry
-                ? String((entry as { path: unknown }).path ?? '')
+              change && typeof change === 'object' && 'path' in change
+                ? String((change as { path: unknown }).path ?? '')
                 : '',
           }))
-        : [{ path: '' }];
+        : [{ branch, path: '' }];
     }
-    case 'refs.create':
-      return [{ ref: String(input.ref ?? '') }];
     case 'pulls.create':
       return [{ head: String(input.head ?? ''), base: String(input.base ?? '') }];
     default:

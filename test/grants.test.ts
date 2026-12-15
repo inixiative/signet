@@ -770,12 +770,19 @@ describe("refusals that stay about operations, read at each operation's branch",
       { sha: 'a'.repeat(40) },
     ]);
     expect(
-      repositoryCallRows('trees.create', {
-        treeEntries: [{ path: 'docs/a.md' }, { path: 'docs/b.md' }],
+      repositoryCallRows('refs.create', { branch: 'oracle/x', objectId: 'a'.repeat(40) }),
+    ).toEqual([{ branch: 'oracle/x' }]);
+    expect(
+      repositoryCallRows('commits.create', {
+        branch: 'oracle/x',
+        changes: [
+          { path: 'docs/a.md', content: 'hi' },
+          { path: 'docs/b.md', content: null },
+        ],
       }),
-    ).toEqual([{ path: 'docs/a.md' }, { path: 'docs/b.md' }]);
-    expect(repositoryCallRows('refs.create', { ref: 'refs/heads/oracle/x' })).toEqual([
-      { ref: 'refs/heads/oracle/x' },
+    ).toEqual([
+      { branch: 'oracle/x', path: 'docs/a.md' },
+      { branch: 'oracle/x', path: 'docs/b.md' },
     ]);
     expect(repositoryCallRows('pulls.create', { head: 'oracle/x', base: 'main' })).toEqual([
       { head: 'oracle/x', base: 'main' },
@@ -783,32 +790,37 @@ describe("refusals that stay about operations, read at each operation's branch",
     expect(repositoryCallRows('pulls.read', { pullNumber: 1 })).toEqual([]);
   });
 
-  test('write grants may narrow trees.create by path, refs.create by ref, and pulls.create by head/base', () => {
+  test('write grants may narrow refs.create by branch, commits.create by branch/path, and pulls.create by head/base', () => {
     const stringField = { kind: 'scalar', type: 'String' } as const;
     const writeBase = createTestOperationsLens(githubOperations, 'RepositoryCall', {
       sha: stringField,
+      branch: stringField,
       path: stringField,
-      ref: stringField,
       head: stringField,
       base: stringField,
     });
     const narrow = (body: LensBody) => composeGrantLensChain(writeBase, [body]);
     expect(
       validateRepositoryOperationLens(
-        'trees.create',
+        'refs.create',
         narrow({
-          root: narrowOperationBranch('trees.create', {
-            where: { field: 'path', operator: 'startsWith', value: 'docs/' },
+          root: narrowOperationBranch('refs.create', {
+            where: { field: 'branch', operator: 'startsWith', value: 'oracle/' },
           }),
         }),
       ).ok,
     ).toBe(true);
     expect(
       validateRepositoryOperationLens(
-        'refs.create',
+        'commits.create',
         narrow({
-          root: narrowOperationBranch('refs.create', {
-            where: { field: 'ref', operator: 'startsWith', value: 'refs/heads/oracle/' },
+          root: narrowOperationBranch('commits.create', {
+            where: {
+              all: [
+                { field: 'branch', operator: 'startsWith', value: 'oracle/' },
+                { field: 'path', operator: 'startsWith', value: 'docs/' },
+              ],
+            },
           }),
         }),
       ).ok,
@@ -830,9 +842,9 @@ describe("refusals that stay about operations, read at each operation's branch",
     ).toBe(true);
     expect(
       validateRepositoryOperationLens(
-        'trees.create',
+        'commits.create',
         narrow({
-          root: narrowOperationBranch('trees.create', {
+          root: narrowOperationBranch('commits.create', {
             where: { field: 'sha', operator: 'equals', value: 'a'.repeat(40) },
           }),
         }),

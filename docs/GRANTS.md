@@ -53,7 +53,7 @@ A provider's catalog is a flat list of dotted leaf keys per resource kind (`comm
 
 A row's lens is one json-rules narrowing (`lensNarrowingSchema`: `{ root?, mapDefaults? }`, nothing else) over the resource kind's **operations lens**.
 
-**The operations lens.** Kingdom creates it from the kind's catalog with `createOperationsLens({ model, operations, rowModel, rowModels })`. Each dotted segment of an operation is a relation, nested like a Prisma map, and each operation is a list of the rows it reads (`ArchiveDocument`, `Thread`, `RepositoryCommitCall` / `RepositoryTreeEntryCall` / `RepositoryRefCall` / `RepositoryPullCall`, `IntegrationEvent`). Nothing on the wire carries this base; a host that needs it creates it with `createOperationsLens`.
+**The operations lens.** Kingdom creates it from the kind's catalog with `createOperationsLens({ model, operations, rowModel, rowModels })`. Each dotted segment of an operation is a relation, nested like a Prisma map, and each operation is a list of the rows it reads (`ArchiveDocument`, `Thread`, `RepositoryCommitCall` / `RepositoryRefCall` / `RepositoryFileChangeCall` / `RepositoryPullCall`, `IntegrationEvent`). Nothing on the wire carries this base; a host that needs it creates it with `createOperationsLens`.
 
 **Operations are not the lens's job.** Which operations a grant holds is its actions alone. Every operation's branch is on before the first lens, and a lens that would turn one off (by omitting it) is refused. A lens only filters rows and trims fields within a branch:
 
@@ -85,7 +85,7 @@ Kingdom and a host both use `composeGrantLensChain` and `projectOperationRows`.
 | `describeWhetherLensFiltersOperationRows(grant.lens, operation)` | Whether any of the operation's rows is held back. |
 | json-rules `lensVisit(grant.lens, operation)` | The visit at the branch. |
 | json-rules `walkLensPath(grant.lens, `${operation}.${field}`)` | Whether a field is shown. |
-| `repositoryCallRows(operation, input)`, `threadRow(threadId)` | Every call row a repository operation (`commits.read`: `{ sha }`, `trees.create`: `{ path }` per entry, `refs.create`: `{ ref }`, `pulls.create`: `{ head, base }`) or a conversation's thread (`{ id }`) must pass through its branch of the lens. |
+| `repositoryCallRows(operation, input)`, `threadRow(threadId)` | Every call row a repository operation (`commits.read`: `{ sha }`, `refs.create`: `{ branch }`, `commits.create`: `{ branch, path }` per change, `pulls.create`: `{ head, base }`) or a conversation's thread (`{ id }`) must pass through its branch of the lens. |
 | `conditionOverOperationRows(operation, condition)` | Re-roots a call's own filter as a rule for json-rules `validateRuleInLens`. It is never a lens `where`. |
 
 A `GrantLens` describes one row's chain. What a holder reaches in the end is Kingdom's to work out; nothing here names another Signet, a budget or a path.
@@ -105,4 +105,4 @@ This package refuses a `where` that is:
 
 A grant view carries the row's `where` whole (`storedWhereSchema`), whatever its size, so a holder never loses its own row over it. Checking it is Kingdom's job at admission; a holder never gates on it.
 
-**Example.** A grant that pins commits sends both sides: `objectId in […]` as its `where`, and the same ids as its lens pin over `commits.read` (`{ sha }`). A docs-PR write grant pins `trees.create` (`path startsWith 'docs/'`), `refs.create` (`ref startsWith 'refs/heads/oracle/'`), and `pulls.create` (`head startsWith 'oracle/'`, `base equals 'main'`).
+**Example.** A grant that pins commits sends both sides: `objectId in […]` as its `where`, and the same ids as its lens pin over `commits.read` (`{ sha }`). A docs-PR write grant pins `refs.create` (`branch startsWith 'oracle/'`), `commits.create` (`branch startsWith 'oracle/'`, `path startsWith 'docs/'`), and `pulls.create` (`head startsWith 'oracle/'`, `base equals 'main'`).
