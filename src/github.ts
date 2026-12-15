@@ -106,6 +106,7 @@ export const githubOperationSchema = z.enum([
   'commits.create',
   'refs.create',
   'pulls.create',
+  'git.fetchToken.create',
 ]);
 export type GithubOperation = z.infer<typeof githubOperationSchema>;
 
@@ -123,6 +124,7 @@ export const githubOperationNames: Record<GithubOperation, string> = {
   'commits.create': 'Create a Git commit object',
   'refs.create': 'Create a new branch reference',
   'pulls.create': 'Open a pull request',
+  'git.fetchToken.create': 'Mint a short-lived read-only Git fetch token for this repository',
 };
 
 /**
@@ -171,6 +173,7 @@ export const githubInputSchemas = {
     base: gitBranchNameSchema,
     draft: z.boolean().optional(),
   }),
+  'git.fetchToken.create': z.strictObject({}),
 } as const satisfies Record<GithubOperation, z.ZodObject>;
 
 const repositoryFilterableFields: Partial<Record<GithubOperation, readonly string[]>> = {

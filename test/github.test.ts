@@ -34,6 +34,7 @@ describe('the GitHub repository contract', () => {
       'commits.create',
       'refs.create',
       'pulls.create',
+      'git.fetchToken.create',
     ]);
     for (const operation of githubOperationSchema.options) {
       expect(declaredOperationSchema.options).toContain(operation);

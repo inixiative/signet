@@ -133,6 +133,7 @@ describe('the operation tree', () => {
       'pulls',
       'issues',
       'refs',
+      'git',
       'events',
     ]);
     const events = tree.find((node) => node.key === 'events');
