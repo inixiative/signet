@@ -8,12 +8,7 @@ import {
 export * from './subscription';
 
 import { z } from 'zod';
-import {
-  archiveDocumentIdSchema,
-  archiveFieldSchema,
-  archiveInputSchemas,
-  archiveOperationSchema,
-} from './archive';
+import { archiveInputSchemas, archiveOperationSchema } from './archive';
 import {
   chorusContextLimit,
   chorusDeniedRefusals,
@@ -33,7 +28,7 @@ import {
   chorusToolObservationSchema,
 } from './chorus';
 import { type EventChannelMap, eventChannelMapSchema, eventChannelSchema } from './events';
-import { githubInputSchemas, githubOperationSchema, gitObjectIdSchema } from './github';
+import { githubInputSchemas, githubOperationSchema } from './github';
 import {
   registeredResourceSchema,
   requestedResourceSchema,
@@ -496,24 +491,38 @@ export const signetHolderSchema = z.object({
 });
 export type SignetHolder = z.infer<typeof signetHolderSchema>;
 
+/**
+ * Wire keys carried by catalog provider operations whose schemas live in `@inixiative/integrations`
+ * (Slack `messages.replies.read` `ts`, Linear `issues.read`/`issues.history.read` `issueId`,
+ * GitHub `issues.read`/`issues.comments.read` `issueNumber`), where operation names can repeat
+ * across providers (`issues.read` on Linear, Jira, GitHub) and Kingdom validates against the
+ * provider's own operation input schema.
+ */
+export const catalogWireInputSchemas = {
+  ts: z
+    .string()
+    .regex(/^\d{1,12}\.\d{1,9}$/)
+    .optional(),
+  issueId: z.string().min(1).max(128).optional(),
+  issueNumber: z.number().int().positive().optional(),
+} as const;
+
 /** Operation-specific fields; Kingdom validates each against the operation it names. */
 export const accessInputSchema = z.strictObject({
   ...subscriptionInputSchema.partial().shape,
+  ...archiveInputSchemas['documents.read'].partial().shape,
+  ...archiveInputSchemas['documents.entries.read'].partial().shape,
+  ...archiveInputSchemas['documents.search'].partial().shape,
+  ...archiveInputSchemas['sessions.write'].partial().shape,
+  ...githubInputSchemas['commits.read'].partial().shape,
+  ...githubInputSchemas['pulls.commits.read'].partial().shape,
+  ...githubInputSchemas['trees.create'].partial().shape,
+  ...githubInputSchemas['commits.create'].partial().shape,
+  ...githubInputSchemas['refs.create'].partial().shape,
+  ...githubInputSchemas['pulls.create'].partial().shape,
+  ...catalogWireInputSchemas,
   resourceId: z.uuid(),
-  documentId: archiveDocumentIdSchema.optional(),
-  fields: z.array(archiveFieldSchema).min(1).max(5).optional(),
   limit: z.number().int().min(1).max(50).default(20),
-  query: z.string().max(1000).optional(),
-  projectId: z.string().min(1).max(256).optional(),
-  tag: z.string().min(1).max(120).optional(),
-  budget: z.number().int().min(16).max(32768).optional(),
-  snapshot: z.record(z.string(), z.unknown()).optional(),
-  previousDigest: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .nullable()
-    .optional(),
-  restore: z.boolean().optional(),
   postId: z.uuid().optional(),
   text: z.string().min(1).max(threadTextLimit).optional(),
   inReplyTo: foundryIdSchema.optional(),
@@ -522,7 +531,6 @@ export const accessInputSchema = z.strictObject({
   floor: threadFloorActionSchema.optional(),
   promptId: foundryIdSchema.optional(),
   answer: threadInputSchemas['prompt.resolve'].shape.answer.optional(),
-  objectId: gitObjectIdSchema.optional(),
   sourceThreadId: foundryIdSchema.optional(),
   moment: z.string().min(1).max(chorusMomentLimit).optional(),
   threadState: z.string().max(chorusContextLimit).optional(),

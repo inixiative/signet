@@ -13,14 +13,35 @@ const a = 'a'.repeat(40);
 const resourceId = Bun.randomUUIDv7();
 
 describe('the GitHub repository contract', () => {
-  test('declares three reads on a repository, each named and taking the object id', () => {
-    expect(githubOperationSchema.options).toEqual(['commits.read', 'trees.read', 'blobs.read']);
+  test('declares object reads, PR reads, and docs-PR writes, each named with typed inputs', () => {
+    expect(githubOperationSchema.options).toEqual([
+      'commits.read',
+      'trees.read',
+      'blobs.read',
+      'pulls.read',
+      'pulls.commits.read',
+      'pulls.reviews.read',
+      'pulls.reviewThreads.read',
+      'trees.create',
+      'commits.create',
+      'refs.create',
+      'pulls.create',
+    ]);
     for (const operation of githubOperationSchema.options) {
       expect(declaredOperationSchema.options).toContain(operation);
       expect(githubOperationNames[operation].length).toBeGreaterThan(0);
       expect(githubInputSchemas[operation]).toBeDefined();
-      expect(operationInputKeys(operation)).toEqual(['objectId']);
     }
+    for (const operation of ['commits.read', 'trees.read', 'blobs.read'] as const)
+      expect(operationInputKeys(operation)).toEqual(['objectId']);
+    expect(operationInputKeys('pulls.read')).toEqual(['pullNumber']);
+    expect(operationInputKeys('pulls.commits.read')).toEqual(['pullNumber', 'cursor']);
+    expect(operationInputKeys('pulls.reviews.read')).toEqual(['pullNumber', 'cursor']);
+    expect(operationInputKeys('pulls.reviewThreads.read')).toEqual(['pullNumber', 'cursor']);
+    expect(operationInputKeys('trees.create')).toEqual(['baseTree', 'treeEntries']);
+    expect(operationInputKeys('commits.create')).toEqual(['message', 'tree', 'parents']);
+    expect(operationInputKeys('refs.create')).toEqual(['ref', 'objectId']);
+    expect(operationInputKeys('pulls.create')).toEqual(['title', 'body', 'head', 'base', 'draft']);
   });
 
   test('the object id is required, lowercase and 40 hexadecimal characters', () => {
@@ -32,5 +53,81 @@ describe('the GitHub repository contract', () => {
     ).toBe(false);
     for (const objectId of ['main', 'A'.repeat(40), 'a'.repeat(64), '../secret'])
       expect(accessInputSchema.safeParse({ resourceId, objectId }).success).toBe(false);
+  });
+
+  test('docs-PR write inputs reject unsafe branch refs, branch names, reserved git paths and oversized payloads', () => {
+    expect(
+      operationInputFromAccess(
+        'refs.create',
+        accessInputSchema.parse({ resourceId, ref: 'refs/heads/oracle/docs-update', objectId: a }),
+      ),
+    ).toMatchObject({ success: true, data: { ref: 'refs/heads/oracle/docs-update', objectId: a } });
+    for (const ref of [
+      'refs/tags/v1',
+      'refs/heads/../main',
+      'refs/heads/a//b',
+      'refs/heads/x.lock',
+      'refs/heads/a.lock/b',
+      'refs/heads/@',
+      'refs/heads/HEAD',
+      'refs/heads/%2e%2e',
+      'refs/heads/a#b',
+    ])
+      expect(accessInputSchema.safeParse({ resourceId, ref }).success).toBe(false);
+    for (const head of ['../main', '.hidden', 'branch.lock', 'a.lock/b', 'a b', '@', 'HEAD'])
+      expect(accessInputSchema.safeParse({ resourceId, head }).success).toBe(false);
+    expect(
+      operationInputFromAccess(
+        'trees.create',
+        accessInputSchema.parse({
+          resourceId,
+          baseTree: a,
+          treeEntries: [{ path: 'docs/guide.md', content: '# Guide\n' }],
+        }),
+      ),
+    ).toMatchObject({
+      success: true,
+      data: {
+        baseTree: a,
+        treeEntries: [{ path: 'docs/guide.md', mode: '100644', content: '# Guide\n' }],
+      },
+    });
+    for (const path of [
+      '/etc/passwd',
+      '../outside.md',
+      'docs/./a.md',
+      'docs\\a.md',
+      '.git/config',
+      '.GIT/config',
+      'a/.git/hooks/pre-commit',
+      '.git./config',
+      'git~1/config',
+      '.gitmodules',
+      '.github/workflows/ci.yml',
+      '.GitHub/Workflows/pwn.yml',
+      'a\u0001b',
+      'a\u202eb.md',
+    ])
+      expect(
+        accessInputSchema.safeParse({
+          resourceId,
+          treeEntries: [{ path, content: 'x' }],
+        }).success,
+      ).toBe(false);
+    expect(
+      accessInputSchema.safeParse({
+        resourceId,
+        treeEntries: [{ path: 'docs/a.md', mode: '100755', content: 'x' }],
+      }).success,
+    ).toBe(false);
+    expect(
+      accessInputSchema.safeParse({
+        resourceId,
+        treeEntries: Array.from({ length: 5 }, (_, i) => ({
+          path: `docs/big-${i}.md`,
+          content: 'x'.repeat(110_000),
+        })),
+      }).success,
+    ).toBe(false);
   });
 });

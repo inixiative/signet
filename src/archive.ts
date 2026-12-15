@@ -7,7 +7,7 @@ import {
   type LensBody,
   narrowOperationBranch,
 } from './lens';
-import { type OperationScope, validateOperationsInScope } from './operations';
+import { cursorSchema, type OperationScope, validateOperationsInScope } from './operations';
 
 /**
  * Archive libraries (Kingdom `docs/kingdom.md`, Archive `docs/KINGDOM.md`). A hosted Archive is an
@@ -27,12 +27,16 @@ export const archiveFieldSchema = z.enum([
   'tags',
   'projectId',
   'createdAt',
+  'revision',
+  'digest',
+  'references',
 ]);
 export type ArchiveField = z.infer<typeof archiveFieldSchema>;
 
 /** The operations an `archiveLibrary` resource carries. */
 export const archiveOperationSchema = z.enum([
   'documents.read',
+  'documents.entries.read',
   'documents.search',
   'sessions.write',
   'sessions.delete',
@@ -41,6 +45,7 @@ export type ArchiveOperation = z.infer<typeof archiveOperationSchema>;
 
 export const archiveOperationNames: Record<ArchiveOperation, string> = {
   'documents.read': 'Read permitted archive documents',
+  'documents.entries.read': 'Read paginated entries of an archive document',
   'documents.search': 'Search permitted archive documents',
   'sessions.write': 'Write sessions from a paired local Archive',
   'sessions.delete': 'Delete sessions a paired local Archive wrote',
@@ -58,23 +63,42 @@ export const isArchiveSourceOperation = (operation: ArchiveOperation) =>
   (archiveSourceOperations as readonly ArchiveOperation[]).includes(operation);
 
 const fieldsSchema = z.array(archiveFieldSchema).min(1).max(archiveFieldSchema.options.length);
+const archiveFilterFields = {
+  cursor: cursorSchema.optional(),
+  projectId: z.string().min(1).max(256).optional(),
+  tag: z.string().min(1).max(120).optional(),
+};
 
 /**
  * The input each Archive operation takes. `access/execute` carries the same fields beside
  * `resourceId` and `limit` (`accessInputSchema`); Kingdom allows exactly these keys per operation.
  */
 export const archiveInputSchemas = {
-  /** Without `documentId`, the newest documents the lens reaches, up to `limit`. */
+  /**
+   * Without `documentId`, a cursor-paginated page of non-exempt permitted documents, up to `limit`.
+   * Kingdom always excludes exempt runs (`exempt: 'exclude'`) and seals `nextCursor` from the last
+   * row the lens admits so hidden document ids never leak.
+   */
   'documents.read': z.strictObject({
     documentId: archiveDocumentIdSchema.optional(),
     fields: fieldsSchema.optional(),
+    ...archiveFilterFields,
+  }),
+  /**
+   * Paginated structured entries for one permitted document (and optional revision).
+   * Kingdom must project the parent `ArchiveDocument` row through the grant lens before returning
+   * any entries, and must seal `nextCursor`.
+   */
+  'documents.entries.read': z.strictObject({
+    documentId: archiveDocumentIdSchema,
+    revision: z.number().int().positive().optional(),
+    cursor: cursorSchema.optional(),
   }),
   'documents.search': z.strictObject({
     query: z.string().max(1000).optional(),
     budget: z.number().int().min(16).max(32768).optional(),
     fields: fieldsSchema.optional(),
-    projectId: z.string().min(1).max(256).optional(),
-    tag: z.string().min(1).max(120).optional(),
+    ...archiveFilterFields,
   }),
   /**
    * An Archive snapshot (`@inixiative/archive`), parsed by Kingdom before it is stored. `restore`
@@ -101,17 +125,22 @@ export const validateArchiveOperationLens = (
   operation: ArchiveOperation,
   grant: GrantLens,
 ): ValidationResult => {
-  const message = !grant.narrowed
-    ? null
-    : isArchiveSourceOperation(operation)
-      ? 'Writing or deleting sessions takes no lens'
-      : operation === 'documents.search' &&
-          (describeWhetherLensFiltersOperationRows(grant.lens, operation) ||
-            walkLensPath(grant.lens, `${operation}.content`).outcome !== 'resolved')
-        ? 'Search needs a lens that shows content and is not limited to chosen documents'
-        : null;
-  const errors = message ? [{ path: operation, message, code: 'invalid_lens' }] : [];
-  return { ok: errors.length === 0, errors };
+  if (!grant.narrowed) return { ok: true, errors: [] };
+  const refuse = (message: string): ValidationResult => ({
+    ok: false,
+    errors: [{ path: operation, message, code: 'invalid_lens' }],
+  });
+  if (isArchiveSourceOperation(operation))
+    return refuse('Writing or deleting sessions takes no lens');
+  const showsContent = walkLensPath(grant.lens, `${operation}.content`).outcome === 'resolved';
+  if (operation === 'documents.entries.read' && !showsContent)
+    return refuse('Reading document entries needs a lens that shows content');
+  if (
+    operation === 'documents.search' &&
+    (describeWhetherLensFiltersOperationRows(grant.lens, operation) || !showsContent)
+  )
+    return refuse('Search needs a lens that shows content and is not limited to chosen documents');
+  return { ok: true, errors: [] };
 };
 
 type ArchiveInput<O extends ArchiveOperation> = z.infer<(typeof archiveInputSchemas)[O]>;
@@ -133,9 +162,13 @@ export const conditionOverArchiveCallFilters = <O extends ArchiveOperation>(
     ...('tag' in input && input.tag !== undefined
       ? [{ field: 'tags', operator: 'contains' as const, value: input.tag }]
       : []),
+    ...('revision' in input && input.revision !== undefined
+      ? [{ field: 'revision', operator: 'equals' as const, value: input.revision }]
+      : []),
   ];
-  if (rules.length === 0) return undefined;
-  return conditionOverOperationRows(operation, rules.length === 1 ? rules[0]! : { all: rules });
+  const [first] = rules;
+  if (!first) return undefined;
+  return conditionOverOperationRows(operation, rules.length === 1 ? first : { all: rules });
 };
 
 /**

@@ -11,6 +11,8 @@ import { z } from 'zod';
  * the grant is saved, so a later catalog addition reaches only `full` rows.
  */
 const segment = '[A-Za-z0-9_-]+';
+/** Shared opaque pagination cursor carried on `access/execute` inputs. */
+export const cursorSchema = z.string().min(1).max(256);
 export const operationKeySchema = z
   .string()
   .max(80)

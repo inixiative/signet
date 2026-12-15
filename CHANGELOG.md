@@ -2,6 +2,12 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.35.0 — Archive pagination & entries, GitHub PR reads & docs-PR writes
+
+- **Archive (`src/archive.ts`):** adds cursor pagination (`cursor`) and lens-gated `projectId`/`tag` filters to `documents.read` (plus `cursor` to `documents.search`), adds `documents.entries.read` (paginated structured entries, requiring a lens that shows `content` and gating `revision` in `conditionOverArchiveCallFilters`), and adds `revision`, `digest`, and `references` to `archiveFieldSchema`. Kingdom always excludes exempt sessions and seals returned cursors.
+- **GitHub (`src/github.ts`):** adds PR reads (`pulls.read`, `pulls.commits.read`, `pulls.reviews.read`, `pulls.reviewThreads.read`) and REST docs-PR writes (`trees.create`, `commits.create`, `refs.create`, `pulls.create`), with hardened branch/path validation (rejecting `.git*`, `.gitmodules`, `.github/workflows/*`, control/bidi characters, `100755`, and payloads over 512 KB). Adds typed call rows (`repositoryTreeEntryCallRow`, `repositoryRefCallRow`, `repositoryPullCallRow`) and `repositoryFilterableFields` so write grants can narrow `path`, `ref`, `head`, and `base`; `commits.read` row filters now accept only `sha`. Existing `full` repository grants gain the new operations, and `commits.*` picks include `commits.create`.
+- **Access envelope (`src/contracts.ts`):** spreads Archive and GitHub input schemas directly into `accessInputSchema` and adds `catalogWireInputSchemas` (`ts`, `issueId`, `issueNumber`) for catalog provider operations validated by Kingdom against `@inixiative/integrations` (dead until Kingdom adopts this release).
+
 ## 0.34.0 — Separate completed screens from pending confirmations
 
 Deploy Kingdom before Chorus. A new screen sends negatives in `checkedDomains` and positives in `pendingDomains`. An older relay could mistake the negatives for the confirmation queue. Updated relays reject an old screen that lacks the queue.

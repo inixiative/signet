@@ -13,6 +13,7 @@ import {
   archiveOperationNames,
   archiveOperationSchema,
   archiveSourceOperations,
+  catalogWireInputSchemas,
   chorusOperationNames,
   chorusOperationSchema,
   conditionOverArchiveCallFilters,
@@ -29,6 +30,7 @@ import {
   subscriptionOperationSchema,
   threadOperationNames,
   threadOperationSchema,
+  validateArchiveOperationLens,
 } from '../src';
 import { createTestOperationsLens } from './createTestOperationsLens';
 
@@ -36,9 +38,10 @@ const a = 'a'.repeat(64);
 const resourceId = Bun.randomUUIDv7();
 
 describe('the Archive operation contract', () => {
-  test('declares four operations, each named and with its input', () => {
+  test('declares five operations, each named and with its input', () => {
     expect(archiveOperationSchema.options).toEqual([
       'documents.read',
+      'documents.entries.read',
       'documents.search',
       'sessions.write',
       'sessions.delete',
@@ -74,15 +77,32 @@ describe('the Archive operation contract', () => {
     }
   });
 
-  test('every input key an operation takes travels in access/execute', () => {
+  test('every input key an operation takes travels in access/execute, with no orphan keys', () => {
+    const used = new Set<string>(['resourceId', 'limit', ...Object.keys(catalogWireInputSchemas)]);
     for (const operation of declaredOperationSchema.options)
-      for (const key of operationInputKeys(operation))
+      for (const key of operationInputKeys(operation)) {
         expect(Object.keys(accessInputSchema.shape)).toContain(key);
-    expect(operationInputKeys('documents.read')).toEqual(['documentId', 'fields']);
+        used.add(key);
+      }
+    const orphans = Object.keys(accessInputSchema.shape).filter((key) => !used.has(key));
+    expect(orphans).toEqual([]);
+    expect(operationInputKeys('documents.read')).toEqual([
+      'documentId',
+      'fields',
+      'cursor',
+      'projectId',
+      'tag',
+    ]);
+    expect(operationInputKeys('documents.entries.read')).toEqual([
+      'documentId',
+      'revision',
+      'cursor',
+    ]);
     expect(operationInputKeys('documents.search')).toEqual([
       'query',
       'budget',
       'fields',
+      'cursor',
       'projectId',
       'tag',
     ]);
@@ -139,6 +159,9 @@ describe('an Archive call, gated by json-rules against the grant lens at its ope
     content: text,
     tags: { ...text, isList: true },
     projectId: text,
+    revision: { kind: 'scalar', type: 'Int' },
+    digest: text,
+    references: { kind: 'scalar', type: 'Json' },
   });
   const narrowed = (narrowing: ModelNarrowing): LensNarrowing => ({
     parent: base,
@@ -191,7 +214,55 @@ describe('an Archive call, gated by json-rules against the grant lens at its ope
     });
   });
 
-  test('projectId is an Archive field a lens can show or hide', () => {
-    expect(archiveFieldSchema.options).toContain('projectId');
+  test('projectId, revision, digest and references are Archive fields a lens can show or hide', () => {
+    expect(archiveFieldSchema.options).toEqual(
+      expect.arrayContaining(['projectId', 'revision', 'digest', 'references']),
+    );
+    const hidesRevision = narrowed({ omits: ['revision'] });
+    const hidesReferences = narrowed({ omits: ['references'] });
+    expect(
+      refused(
+        validateRuleInLens(
+          conditionOverArchiveCallFilters('documents.entries.read', {
+            documentId: a,
+            revision: 2,
+          })!,
+          hidesRevision,
+        ),
+      ),
+    ).toBe('not_in_lens');
+    expect(
+      validateRuleInLens(
+        conditionOverArchiveCallFilters('documents.entries.read', {
+          documentId: a,
+          revision: 2,
+        })!,
+        every,
+      ).ok,
+    ).toBe(true);
+    expect(
+      refused(
+        validateNarrowing({
+          parent: hidesReferences,
+          ...narrowToArchiveCallFields('documents.read', { fields: ['references'] })!,
+        }),
+      ),
+    ).toBe('not_visible');
+  });
+
+  test('documents.entries.read requires a lens that shows content', () => {
+    const hidesContent = narrowed({ omits: ['content'] });
+    expect(
+      validateArchiveOperationLens('documents.entries.read', {
+        narrowed: true,
+        lens: hidesContent,
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateArchiveOperationLens('documents.entries.read', {
+        narrowed: true,
+        lens: every,
+      }).ok,
+    ).toBe(true);
   });
 });

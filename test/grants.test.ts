@@ -750,7 +750,7 @@ describe("refusals that stay about operations, read at each operation's branch",
       validateRepositoryOperationLens('trees.read', repository(commits({ omits: ['message'] }))).ok,
     ).toBe(true);
     const pinnedMessage =
-      'A grant pinned to commits reads only those commits; trees and blobs need an unpinned grant';
+      'A grant pinned to commits or write targets cannot filter rows on this operation; use an unpinned grant';
     expect(validateRepositoryOperationLens('blobs.read', repository(pinnedCommit))).toEqual({
       ok: false,
       errors: [{ path: 'blobs.read', message: pinnedMessage, code: 'invalid_lens' }],
@@ -765,8 +765,65 @@ describe("refusals that stay about operations, read at each operation's branch",
       validateRepositoryGrantLens({ full: true }, repository(pinnedCommit)).errors.map(
         ({ path }) => path,
       ),
-    ).toEqual(['trees.read', 'blobs.read']);
+    ).toEqual(githubOperations.filter((operation) => operation !== 'commits.read'));
     expect(repositoryCallRow({ objectId: 'a'.repeat(40) })).toEqual({ sha: 'a'.repeat(40) });
+  });
+
+  test('write grants may narrow trees.create by path, refs.create by ref, and pulls.create by head/base', () => {
+    const stringField = { kind: 'scalar', type: 'String' } as const;
+    const writeBase = createTestOperationsLens(githubOperations, 'RepositoryCall', {
+      sha: stringField,
+      path: stringField,
+      ref: stringField,
+      head: stringField,
+      base: stringField,
+    });
+    const narrow = (body: LensBody) => composeGrantLensChain(writeBase, [body]);
+    expect(
+      validateRepositoryOperationLens(
+        'trees.create',
+        narrow({
+          root: narrowOperationBranch('trees.create', {
+            where: { field: 'path', operator: 'startsWith', value: 'docs/' },
+          }),
+        }),
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateRepositoryOperationLens(
+        'refs.create',
+        narrow({
+          root: narrowOperationBranch('refs.create', {
+            where: { field: 'ref', operator: 'startsWith', value: 'refs/heads/oracle/' },
+          }),
+        }),
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateRepositoryOperationLens(
+        'pulls.create',
+        narrow({
+          root: narrowOperationBranch('pulls.create', {
+            where: {
+              all: [
+                { field: 'head', operator: 'startsWith', value: 'oracle/' },
+                { field: 'base', operator: 'equals', value: 'main' },
+              ],
+            },
+          }),
+        }),
+      ).ok,
+    ).toBe(true);
+    expect(
+      validateRepositoryOperationLens(
+        'trees.create',
+        narrow({
+          root: narrowOperationBranch('trees.create', {
+            where: { field: 'sha', operator: 'equals', value: 'a'.repeat(40) },
+          }),
+        }),
+      ).ok,
+    ).toBe(false);
   });
 });
 

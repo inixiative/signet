@@ -54,7 +54,7 @@ describe('operation picks', () => {
   test('a prefix resolves to every leaf under it, at every depth, frozen and in catalog order', () => {
     expect(resolveOperationPicks(repository, { picks: ['commits.*'] })).toEqual({
       full: false,
-      operations: ['commits.read'],
+      operations: ['commits.read', 'commits.create'],
     });
     expect(resolveOperationPicks(repository, { picks: ['events.pull_request.*'] })).toEqual({
       full: false,
@@ -126,8 +126,15 @@ describe('operation picks', () => {
 describe('the operation tree', () => {
   test('is derived from the dotted keys, with every node pickable', () => {
     const tree = operationTree(repository);
-    expect(tree.map((node) => node.key)).toEqual(['commits', 'trees', 'blobs', 'events']);
-    const events = tree[3];
+    expect(tree.map((node) => node.key)).toEqual([
+      'commits',
+      'trees',
+      'blobs',
+      'pulls',
+      'refs',
+      'events',
+    ]);
+    const events = tree.find((node) => node.key === 'events');
     expect(events).toMatchObject({
       key: 'events',
       segment: 'events',
