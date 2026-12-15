@@ -11,7 +11,7 @@ Each contract is one module per resource kind. It declares the operation enum, d
 | Module | Resource kind | Operations |
 | --- | --- | --- |
 | `archive.ts` | `archiveLibrary` | `documents.read`, `documents.entries.read`, `documents.search`, `sessions.write`, `sessions.delete` |
-| `github.ts` | `repository` | `commits.read`, `trees.read`, `blobs.read`, `pulls.read`, `pulls.commits.read`, `pulls.reviews.read`, `pulls.reviewThreads.read`, `issues.read`, `issues.comments.read`, `trees.create`, `commits.create`, `refs.create`, `pulls.create` |
+| `github.ts` | `repository` | `commits.read`, `trees.read`, `blobs.read`, `pulls.read`, `pulls.commits.read`, `pulls.reviews.read`, `pulls.reviewThreads.read`, `issues.read`, `issues.comments.read`, `trees.create`, `commits.create`, `refs.create`, `pulls.create`, `git.fetchToken.create` |
 | `threads.ts` | `conversation` | `thread.read`, `thread.prompt`, `thread.floor`, `prompt.resolve` (relayed; see below) |
 | `chorus.ts` | `chorus` | eleven `chorus.*` operations (relayed; see below; no host serves them yet) |
 
@@ -32,7 +32,7 @@ Joining them:
 
 ### GitHub
 
-Row-filterable repository operations carry typed call rows: `commits.read` pins `sha`, `trees.create` pins `path` (per entry, refusing the whole call if any entry fails), `refs.create` pins `ref`, and `pulls.create` pins `head` and `base`. `validateRepositoryOperationLens(operation, grant)` enforces that each branch filters only its own allowed fields and refuses row filters on non-filterable operations (`trees.read`, `blobs.read`, `pulls.*` reads, `commits.create`). `validateRepositoryGrantLens(scope, grant)` validates a row.
+Row-filterable repository operations carry typed call rows: `commits.read` pins `sha`, `trees.create` pins `path` (per entry, refusing the whole call if any entry fails), `refs.create` pins `ref`, and `pulls.create` pins `head` and `base`. `validateRepositoryOperationLens(operation, grant)` enforces that each branch filters only its own allowed fields and refuses row filters on non-filterable operations (`trees.read`, `blobs.read`, `pulls.*` reads, `commits.create`, `git.fetchToken.create`). `validateRepositoryGrantLens(scope, grant)` validates a row.
 
 ## Relayed operations
 
