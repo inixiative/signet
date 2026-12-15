@@ -1,12 +1,18 @@
 import { describe, expect, test } from 'bun:test';
+import { Operator } from '@inixiative/json-rules';
 import {
   accessInputSchema,
+  composeGrantLensChain,
+  createOperationsLens,
   declaredOperationSchema,
   githubInputSchemas,
   githubOperationNames,
   githubOperationSchema,
+  narrowEveryOperationBranch,
   operationInputFromAccess,
   operationInputKeys,
+  operationsMapName,
+  validateRepositoryGrantLens,
 } from '../src';
 
 const a = 'a'.repeat(40);
@@ -133,5 +139,75 @@ describe('the GitHub repository contract', () => {
         })),
       }).success,
     ).toBe(false);
+  });
+
+  test('per-operation row models refuse commit pins on other ops while allowing read+docs-write grants', () => {
+    const str = { kind: 'scalar' as const, type: 'String' as const, isRequired: true };
+    const rowModels = {
+      RepositoryCall: {},
+      RepositoryCommitCall: { sha: str },
+      RepositoryTreeEntryCall: { path: str },
+      RepositoryRefCall: { ref: str },
+      RepositoryPullCall: { head: str, base: str },
+    };
+    const perOp: Partial<Record<string, keyof typeof rowModels>> = {
+      'commits.read': 'RepositoryCommitCall',
+      'trees.create': 'RepositoryTreeEntryCall',
+      'refs.create': 'RepositoryRefCall',
+      'pulls.create': 'RepositoryPullCall',
+    };
+    const base = createOperationsLens({
+      model: 'GithubRepositoryOperation',
+      operations: githubOperationSchema.options,
+      rowModel: (op) => perOp[op] ?? 'RepositoryCall',
+      rowModels,
+    });
+    const root = narrowEveryOperationBranch(githubOperationSchema.options);
+
+    const commitPinned = composeGrantLensChain(base, [
+      {
+        root,
+        mapDefaults: {
+          [operationsMapName]: {
+            models: {
+              RepositoryCommitCall: { where: { field: 'sha', operator: Operator.in, value: [a] } },
+            },
+          },
+        },
+      },
+    ]);
+    expect(
+      validateRepositoryGrantLens({ full: false, operations: ['commits.read'] }, commitPinned).ok,
+    ).toBe(true);
+    expect(
+      validateRepositoryGrantLens({ full: false, operations: ['trees.read'] }, commitPinned).ok,
+    ).toBe(false);
+
+    const oracleDocsGrant = composeGrantLensChain(base, [
+      {
+        root,
+        mapDefaults: {
+          [operationsMapName]: {
+            models: {
+              RepositoryTreeEntryCall: {
+                where: { field: 'path', operator: Operator.startsWith, value: 'docs/' },
+              },
+              RepositoryRefCall: {
+                where: { field: 'ref', operator: Operator.startsWith, value: 'refs/heads/oracle/' },
+              },
+              RepositoryPullCall: {
+                where: { field: 'head', operator: Operator.startsWith, value: 'oracle/' },
+              },
+            },
+          },
+        },
+      },
+    ]);
+    expect(
+      validateRepositoryGrantLens(
+        { full: false, operations: githubOperationSchema.options },
+        oracleDocsGrant,
+      ).ok,
+    ).toBe(true);
   });
 });

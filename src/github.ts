@@ -180,6 +180,9 @@ const repositoryFilterableFields: Partial<Record<GithubOperation, readonly strin
   'pulls.create': ['head', 'base'],
 };
 
+const unpinnedMessage =
+  'A grant pinned to commits or write targets cannot filter rows on this operation; use an unpinned grant';
+
 /**
  * Whether a grant of `operation` can carry its lens, read at its own branch, as json-rules
  * validators answer: `{ ok, errors }`.
@@ -188,6 +191,14 @@ export const validateRepositoryOperationLens = (
   operation: GithubOperation,
   grant: GrantLens,
 ): ValidationResult => {
+  if (
+    operation !== 'commits.read' &&
+    describeWhetherLensFiltersOperationRows(grant.lens, 'commits.read')
+  )
+    return {
+      ok: false,
+      errors: [{ path: operation, message: unpinnedMessage, code: 'invalid_lens' }],
+    };
   if (!describeWhetherLensFiltersOperationRows(grant.lens, operation))
     return { ok: true, errors: [] };
   const allowed = repositoryFilterableFields[operation];
@@ -202,7 +213,7 @@ export const validateRepositoryOperationLens = (
   const message =
     allowed && visit && visit.whereClauses.length > 0
       ? `Filtering ${operation} may only reference ${allowed.join(', ')}`
-      : 'A grant pinned to commits or write targets cannot filter rows on this operation; use an unpinned grant';
+      : unpinnedMessage;
   return { ok: false, errors: [{ path: operation, message, code: 'invalid_lens' }] };
 };
 
