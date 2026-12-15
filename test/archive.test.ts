@@ -13,7 +13,7 @@ import {
   archiveOperationNames,
   archiveOperationSchema,
   archiveSourceOperations,
-  catalogWireInputSchemas,
+  catalogOperationInputFields,
   chorusOperationNames,
   chorusOperationSchema,
   conditionOverArchiveCallFilters,
@@ -77,13 +77,16 @@ describe('the Archive operation contract', () => {
     }
   });
 
-  test('every input key an operation takes travels in access/execute, with no orphan keys', () => {
-    const used = new Set<string>(['resourceId', 'limit', ...Object.keys(catalogWireInputSchemas)]);
+  test('every input key an operation takes travels in access/execute, with no orphan or colliding catalog keys', () => {
+    const declaredKeys = new Set<string>(['resourceId', 'limit']);
     for (const operation of declaredOperationSchema.options)
       for (const key of operationInputKeys(operation)) {
         expect(Object.keys(accessInputSchema.shape)).toContain(key);
-        used.add(key);
+        declaredKeys.add(key);
       }
+    const catalogKeys = Object.keys(catalogOperationInputFields);
+    for (const key of catalogKeys) expect(declaredKeys.has(key)).toBe(false);
+    const used = new Set<string>([...declaredKeys, ...catalogKeys]);
     const orphans = Object.keys(accessInputSchema.shape).filter((key) => !used.has(key));
     expect(orphans).toEqual([]);
     expect(operationInputKeys('documents.read')).toEqual([

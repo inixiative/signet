@@ -7,9 +7,9 @@ import { cursorSchema, type OperationScope, validateOperationsInScope } from './
  * GitHub repositories (Kingdom `docs/OPERATOR-ACCESS.md` §9). A GitHub integration is one GitHub
  * account; each repository it reaches is a `repository` resource, named `owner/name`. Kingdom admits
  * each call through a Signet and reads or writes the repository with the integration's credential.
- * Row-filterable operations carry typed call rows so a Signet lens can pin exact commit SHAs
- * (`commits.read`: `{ sha }`), writable paths (`trees.create`: `{ path }`), branch refs
- * (`refs.create`: `{ ref }`), or PR branch targets (`pulls.create`: `{ head, base }`).
+ * Row-filterable operations carry typed call rows (`repositoryCallRows`) so a Signet lens can pin
+ * exact commit SHAs (`commits.read`: `{ sha }`), writable paths (`trees.create`: `{ path }`),
+ * branch refs (`refs.create`: `{ ref }`), or PR branch targets (`pulls.create`: `{ head, base }`).
  *
  * Note: a `trees.create` `path` pin constrains the entries written in that tree call (not
  * `baseTree`), so a PR still relies on human review to verify base-branch diff scope.
@@ -89,7 +89,7 @@ const gitTreeCreateEntriesSchema = z
     (entries) => entries.reduce((sum, entry) => sum + (entry.content?.length ?? 0), 0) <= 512_000,
     'Tree entries exceed 512 KB total content limit',
   );
-const githubPullNumberSchema = z.number().int().positive();
+const githubNumberSchema = z.number().int().positive();
 
 /** The operations a `repository` resource declares in `@inixiative/signet`. */
 export const githubOperationSchema = z.enum([
@@ -100,6 +100,8 @@ export const githubOperationSchema = z.enum([
   'pulls.commits.read',
   'pulls.reviews.read',
   'pulls.reviewThreads.read',
+  'issues.read',
+  'issues.comments.read',
   'trees.create',
   'commits.create',
   'refs.create',
@@ -115,6 +117,8 @@ export const githubOperationNames: Record<GithubOperation, string> = {
   'pulls.commits.read': 'Read commits on a pull request',
   'pulls.reviews.read': 'Read reviews on a pull request',
   'pulls.reviewThreads.read': 'Read review threads and inline comments on a pull request',
+  'issues.read': 'Read a repository issue and its edit history',
+  'issues.comments.read': 'Read comments on a repository issue or pull request',
   'trees.create': 'Create a Git tree over a base tree',
   'commits.create': 'Create a Git commit object',
   'refs.create': 'Create a new branch reference',
@@ -129,17 +133,22 @@ export const githubInputSchemas = {
   'commits.read': z.strictObject({ objectId: gitObjectIdSchema }),
   'trees.read': z.strictObject({ objectId: gitObjectIdSchema }),
   'blobs.read': z.strictObject({ objectId: gitObjectIdSchema }),
-  'pulls.read': z.strictObject({ pullNumber: githubPullNumberSchema }),
+  'pulls.read': z.strictObject({ pullNumber: githubNumberSchema }),
   'pulls.commits.read': z.strictObject({
-    pullNumber: githubPullNumberSchema,
+    pullNumber: githubNumberSchema,
     cursor: cursorSchema.optional(),
   }),
   'pulls.reviews.read': z.strictObject({
-    pullNumber: githubPullNumberSchema,
+    pullNumber: githubNumberSchema,
     cursor: cursorSchema.optional(),
   }),
   'pulls.reviewThreads.read': z.strictObject({
-    pullNumber: githubPullNumberSchema,
+    pullNumber: githubNumberSchema,
+    cursor: cursorSchema.optional(),
+  }),
+  'issues.read': z.strictObject({ issueNumber: githubNumberSchema }),
+  'issues.comments.read': z.strictObject({
+    issueNumber: githubNumberSchema,
     cursor: cursorSchema.optional(),
   }),
   'trees.create': z.strictObject({
@@ -164,8 +173,7 @@ export const githubInputSchemas = {
   }),
 } as const satisfies Record<GithubOperation, z.ZodObject>;
 
-/** Fields each row-filterable repository operation exposes to a Signet grant lens. */
-export const repositoryFilterableFields: Partial<Record<GithubOperation, readonly string[]>> = {
+const repositoryFilterableFields: Partial<Record<GithubOperation, readonly string[]>> = {
   'commits.read': ['sha'],
   'trees.create': ['path'],
   'refs.create': ['ref'],
@@ -204,15 +212,34 @@ export const validateRepositoryGrantLens = (scope: OperationScope, grant: GrantL
     validateRepositoryOperationLens(operation, grant),
   );
 
-/** Call rows each row-filterable repository operation projects through its branch of the lens. */
-export const repositoryCallRow = (input: { objectId: string }) => ({ sha: input.objectId });
 /**
- * One entry row for `trees.create`. Kingdom must project every entry in `treeEntries` and refuse
- * the entire call if any entry fails the lens (never silently drop individual files).
+ * Every call row a repository operation must pass through its branch of a Signet grant lens.
+ * Kingdom must project every returned row and refuse the entire call if any row fails.
+ * Operations that do not support row-level filtering return an empty list.
  */
-export const repositoryTreeEntryCallRow = (input: { path: string }) => ({ path: input.path });
-export const repositoryRefCallRow = (input: { ref: string }) => ({ ref: input.ref });
-export const repositoryPullCallRow = (input: { head: string; base: string }) => ({
-  head: input.head,
-  base: input.base,
-});
+export const repositoryCallRows = (
+  operation: string,
+  input: Record<string, unknown>,
+): Record<string, unknown>[] => {
+  switch (operation) {
+    case 'commits.read':
+      return [{ sha: String(input.objectId ?? '') }];
+    case 'trees.create': {
+      const entries = Array.isArray(input.treeEntries) ? input.treeEntries : [];
+      return entries.length > 0
+        ? entries.map((entry) => ({
+            path:
+              entry && typeof entry === 'object' && 'path' in entry
+                ? String((entry as { path: unknown }).path ?? '')
+                : '',
+          }))
+        : [{ path: '' }];
+    }
+    case 'refs.create':
+      return [{ ref: String(input.ref ?? '') }];
+    case 'pulls.create':
+      return [{ head: String(input.head ?? ''), base: String(input.base ?? '') }];
+    default:
+      return [];
+  }
+};

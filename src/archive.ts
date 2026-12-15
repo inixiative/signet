@@ -64,7 +64,6 @@ export const isArchiveSourceOperation = (operation: ArchiveOperation) =>
 
 const fieldsSchema = z.array(archiveFieldSchema).min(1).max(archiveFieldSchema.options.length);
 const archiveFilterFields = {
-  cursor: cursorSchema.optional(),
   projectId: z.string().min(1).max(256).optional(),
   tag: z.string().min(1).max(120).optional(),
 };
@@ -82,6 +81,7 @@ export const archiveInputSchemas = {
   'documents.read': z.strictObject({
     documentId: archiveDocumentIdSchema.optional(),
     fields: fieldsSchema.optional(),
+    cursor: cursorSchema.optional(),
     ...archiveFilterFields,
   }),
   /**
@@ -98,6 +98,7 @@ export const archiveInputSchemas = {
     query: z.string().max(1000).optional(),
     budget: z.number().int().min(16).max(32768).optional(),
     fields: fieldsSchema.optional(),
+    cursor: cursorSchema.optional(),
     ...archiveFilterFields,
   }),
   /**

@@ -22,6 +22,8 @@ describe('the GitHub repository contract', () => {
       'pulls.commits.read',
       'pulls.reviews.read',
       'pulls.reviewThreads.read',
+      'issues.read',
+      'issues.comments.read',
       'trees.create',
       'commits.create',
       'refs.create',
@@ -38,6 +40,8 @@ describe('the GitHub repository contract', () => {
     expect(operationInputKeys('pulls.commits.read')).toEqual(['pullNumber', 'cursor']);
     expect(operationInputKeys('pulls.reviews.read')).toEqual(['pullNumber', 'cursor']);
     expect(operationInputKeys('pulls.reviewThreads.read')).toEqual(['pullNumber', 'cursor']);
+    expect(operationInputKeys('issues.read')).toEqual(['issueNumber']);
+    expect(operationInputKeys('issues.comments.read')).toEqual(['issueNumber', 'cursor']);
     expect(operationInputKeys('trees.create')).toEqual(['baseTree', 'treeEntries']);
     expect(operationInputKeys('commits.create')).toEqual(['message', 'tree', 'parents']);
     expect(operationInputKeys('refs.create')).toEqual(['ref', 'objectId']);

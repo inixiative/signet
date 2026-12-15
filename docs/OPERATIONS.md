@@ -11,7 +11,7 @@ Each contract is one module per resource kind. It declares the operation enum, d
 | Module | Resource kind | Operations |
 | --- | --- | --- |
 | `archive.ts` | `archiveLibrary` | `documents.read`, `documents.entries.read`, `documents.search`, `sessions.write`, `sessions.delete` |
-| `github.ts` | `repository` | `commits.read`, `trees.read`, `blobs.read`, `pulls.read`, `pulls.commits.read`, `pulls.reviews.read`, `pulls.reviewThreads.read`, `trees.create`, `commits.create`, `refs.create`, `pulls.create` |
+| `github.ts` | `repository` | `commits.read`, `trees.read`, `blobs.read`, `pulls.read`, `pulls.commits.read`, `pulls.reviews.read`, `pulls.reviewThreads.read`, `issues.read`, `issues.comments.read`, `trees.create`, `commits.create`, `refs.create`, `pulls.create` |
 | `threads.ts` | `conversation` | `thread.read`, `thread.prompt`, `thread.floor`, `prompt.resolve` (relayed; see below) |
 | `chorus.ts` | `chorus` | eleven `chorus.*` operations (relayed; see below; no host serves them yet) |
 

@@ -36,7 +36,7 @@ import {
   projectOperationRows,
   readRowsAtOperation,
   registeredResourceSchema,
-  repositoryCallRow,
+  repositoryCallRows,
   requestedResourceSchema,
   resolveOperationPicks,
   signetGrantSchema,
@@ -766,7 +766,21 @@ describe("refusals that stay about operations, read at each operation's branch",
         ({ path }) => path,
       ),
     ).toEqual(githubOperations.filter((operation) => operation !== 'commits.read'));
-    expect(repositoryCallRow({ objectId: 'a'.repeat(40) })).toEqual({ sha: 'a'.repeat(40) });
+    expect(repositoryCallRows('commits.read', { objectId: 'a'.repeat(40) })).toEqual([
+      { sha: 'a'.repeat(40) },
+    ]);
+    expect(
+      repositoryCallRows('trees.create', {
+        treeEntries: [{ path: 'docs/a.md' }, { path: 'docs/b.md' }],
+      }),
+    ).toEqual([{ path: 'docs/a.md' }, { path: 'docs/b.md' }]);
+    expect(repositoryCallRows('refs.create', { ref: 'refs/heads/oracle/x' })).toEqual([
+      { ref: 'refs/heads/oracle/x' },
+    ]);
+    expect(repositoryCallRows('pulls.create', { head: 'oracle/x', base: 'main' })).toEqual([
+      { head: 'oracle/x', base: 'main' },
+    ]);
+    expect(repositoryCallRows('pulls.read', { pullNumber: 1 })).toEqual([]);
   });
 
   test('write grants may narrow trees.create by path, refs.create by ref, and pulls.create by head/base', () => {

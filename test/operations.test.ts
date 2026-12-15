@@ -91,7 +91,7 @@ describe('operation picks', () => {
       'events',
       'events.pull_request',
       'commits.read.*',
-      'issues.*',
+      'releases.*',
       'event.*',
     ]) {
       let caught: unknown;
@@ -131,6 +131,7 @@ describe('the operation tree', () => {
       'trees',
       'blobs',
       'pulls',
+      'issues',
       'refs',
       'events',
     ]);

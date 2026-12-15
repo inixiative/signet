@@ -493,18 +493,12 @@ export type SignetHolder = z.infer<typeof signetHolderSchema>;
 
 /**
  * Wire keys carried by catalog provider operations whose schemas live in `@inixiative/integrations`
- * (Slack `messages.replies.read` `ts`, Linear `issues.read`/`issues.history.read` `issueId`,
- * GitHub `issues.read`/`issues.comments.read` `issueNumber`), where operation names can repeat
- * across providers (`issues.read` on Linear, Jira, GitHub) and Kingdom validates against the
- * provider's own operation input schema.
+ * (Slack `messages.replies.read` `ts`, Linear `issues.read`/`issues.history.read` `issueId`).
+ * Kept size-bounded here so each provider's own operation schema validates exact syntax.
  */
-export const catalogWireInputSchemas = {
-  ts: z
-    .string()
-    .regex(/^\d{1,12}\.\d{1,9}$/)
-    .optional(),
+export const catalogOperationInputFields = {
+  ts: z.string().min(1).max(64).optional(),
   issueId: z.string().min(1).max(128).optional(),
-  issueNumber: z.number().int().positive().optional(),
 } as const;
 
 /** Operation-specific fields; Kingdom validates each against the operation it names. */
@@ -516,11 +510,12 @@ export const accessInputSchema = z.strictObject({
   ...archiveInputSchemas['sessions.write'].partial().shape,
   ...githubInputSchemas['commits.read'].partial().shape,
   ...githubInputSchemas['pulls.commits.read'].partial().shape,
+  ...githubInputSchemas['issues.read'].partial().shape,
   ...githubInputSchemas['trees.create'].partial().shape,
   ...githubInputSchemas['commits.create'].partial().shape,
   ...githubInputSchemas['refs.create'].partial().shape,
   ...githubInputSchemas['pulls.create'].partial().shape,
-  ...catalogWireInputSchemas,
+  ...catalogOperationInputFields,
   resourceId: z.uuid(),
   limit: z.number().int().min(1).max(50).default(20),
   postId: z.uuid().optional(),
