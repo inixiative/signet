@@ -6,7 +6,7 @@ adds a verb only where `json-rules` has none for the job. `test/verbs.test.ts` e
 function `src/lens.ts` exports, and every exported function that takes or returns a lens, a
 `GrantLens`, or a `LensBody`, must appear here, and every name here must be exported.
 
-This file covers the lens surface, the relayed-operation contract, and the viewer frames.
+This file covers the lens surface, the relayed-operation contract, the viewer frames, and the client/infrastructure helpers.
 
 ## Lens: public API
 
@@ -75,12 +75,15 @@ No verbs: the frames carry a browser's HTTP and WebSocket traffic for an Install
 viewer, unread. Nouns: `ViewerHandlers` is what an Installation gives `InstallationSocket` to serve
 its viewer (`request` answers a web `Request` with a `Response`; `socket` accepts the viewer's
 WebSocket); `ViewerRelay` turns inbound `viewer.*` frames into those calls and outbound responses back;
-`viewerHostFrameSchema` validates every inbound viewer frame;
+`viewerHostFrameSchema` validates every inbound viewer frame; `viewerServerFrameSchema`
+(`ViewerServerFrame`, including `viewerSocketMessageToServerFrameSchema` and
+`viewerSocketCloseToServerFrameSchema`) validates every outbound viewer frame;
 `viewerBodyChunkBytes`, `viewerMaxRequestBodyBytes`, and `viewerMaxSocketMessageChars` are the limits
 both sides hold. `InstallationSocket.serveViewer(serving)` is the owner's switch.
 
-## Infrastructure
+## Client and infrastructure
 
 | Verb | Name | What it does |
 | --- | --- | --- |
+| noun (origin) | `authorizingServerOrigin` | Validate and return an authorizing server's origin: HTTPS, or HTTP on `localhost`, `127.0.0.1`, or `[::1]`, with no path, query, hash, or credentials. |
 | bootstrap | `bootstrapInfrastructureResource` | Enroll a server with its installation key and a single-use bootstrap token. |

@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import {
-  type ViewerKingdomFrame,
   type ViewerRequestFrame,
+  type ViewerServerFrame,
   type ViewerSocketOpenFrame,
   viewerBodyChunkBytes,
   viewerHostFrameSchema,
-  viewerKingdomFrameSchema,
   viewerMaxRequestBodyBytes,
   viewerMaxSocketMessageChars,
+  viewerServerFrameSchema,
   viewerSocketCloseCodeSent,
   viewerSocketCloseReasonBytes,
 } from './contracts';
@@ -23,8 +23,8 @@ export type ViewerSocketHandlers = {
   close(code?: number, reason?: string): void;
 };
 /**
- * How an Installation serves its own web viewer to Kingdom: plain web requests in, plain responses
- * out. It never sees a frame, and needs no knowledge of Kingdom.
+ * How an Installation serves its own web viewer to the authorizing server: plain web requests in, plain responses
+ * out. It never sees a frame, and needs no knowledge of the server protocol.
  */
 export type ViewerHandlers = {
   /** Answers one browser request; the request's URL is the address the browser used. */
@@ -38,7 +38,7 @@ export type ViewerHandlers = {
 
 type ViewerLine = {
   /** Sends one frame; false when the Installation socket is not up. */
-  send: (frame: ViewerKingdomFrame) => boolean;
+  send: (frame: ViewerServerFrame) => boolean;
   /** Bytes waiting in the Installation socket's send buffer. */
   buffered: () => number;
   onError?: (error: unknown) => void;
@@ -76,7 +76,7 @@ const closeReasonSent = (reason: string | undefined) => {
 };
 
 /**
- * The Installation's side of the viewer frames: turns Kingdom's `viewer.*` frames into web requests
+ * The Installation's side of the viewer frames: turns the server's `viewer.*` frames into web requests
  * for `ViewerHandlers`, and their responses and socket messages back into frames.
  */
 export class ViewerRelay {
@@ -94,7 +94,7 @@ export class ViewerRelay {
     this.bodyIdleMs = options.bodyIdleMs ?? 30_000;
   }
 
-  /** Tells Kingdom whether the viewer is served; sent on connect and on every change. */
+  /** Tells the server whether the viewer is served; sent on connect and on every change. */
   announce() {
     this.send({ action: 'viewer.serving', serving: this.serving });
   }
@@ -116,7 +116,7 @@ export class ViewerRelay {
     for (const socket of sockets) this.quietly(() => socket?.close(1001, 'viewer line closed'));
   }
 
-  /** Takes one `viewer.*` frame from Kingdom; one that breaks the contract is answered, never left waiting. */
+  /** Takes one `viewer.*` frame from the server; one that breaks the contract is answered, never left waiting. */
   receive(raw: Record<string, unknown>) {
     const parsed = viewerHostFrameSchema.safeParse(raw);
     if (!parsed.success) {
@@ -155,9 +155,9 @@ export class ViewerRelay {
     }
   }
 
-  /** Sends a frame Kingdom can read; one that breaks the contract is reported, not sent. */
-  private send(frame: ViewerKingdomFrame) {
-    const sent = viewerKingdomFrameSchema.safeParse(frame);
+  /** Sends a frame the server can read; one that breaks the contract is reported, not sent. */
+  private send(frame: ViewerServerFrame) {
+    const sent = viewerServerFrameSchema.safeParse(frame);
     if (!sent.success) this.line.onError?.(sent.error);
     return sent.success && this.line.send(sent.data);
   }
@@ -300,7 +300,7 @@ export class ViewerRelay {
     // why: held as null while the viewer decides, so a close that arrives meanwhile is seen below
     this.sockets.set(socketId, null);
     const open = () => this.sockets.has(socketId);
-    // why: Kingdom must hear `opened` before anything the viewer sends while it is still accepting
+    // why: the server must hear `opened` before anything the viewer sends while it is still accepting
     let early: string[] | null = [];
     let handlers: ViewerSocketHandlers | null = null;
     const peer: ViewerSocketPeer = {

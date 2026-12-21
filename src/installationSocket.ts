@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { installationInquiries, installationSignets, kingdomUrl, signetProof } from './client';
+import {
+  authorizingServerOrigin,
+  installationInquiries,
+  installationSignets,
+  signetProof,
+} from './client';
 import {
   type InstallationSnapshot,
   installationSocketAction,
@@ -41,18 +46,18 @@ export type InstallationSocketOptions = {
   url: string;
   keyFile: string;
   onSnapshot: (snapshot: InstallationSnapshot) => void | Promise<void>;
-  /** Kingdom revoked this installation; the socket has stopped for good. */
+  /** The authorizing server revoked this installation; the socket has stopped for good. */
   onRevoked?: () => void;
   /** The connection was lost; the socket reconnects and reopens what it held. */
   onDisconnected?: () => void;
   onError?: (error: unknown) => void;
-  /** Reported on every ping so Kingdom can show how busy this installation is. */
+  /** Reported on every ping so the server can show how busy this installation is. */
   sessionCount?: () => number;
   /** Relayed operations this installation serves, bound with `makeRelayedOperations`. */
   operations?: BoundRelayedOperations;
   /** Optional host-side protocol extensions. */
   extensions?: InstallationSocketExtension[];
-  /** This installation's own web viewer, served to whoever Kingdom lets open it. */
+  /** This installation's own web viewer, served to whoever the server lets open it. */
   viewer?: ViewerHandlers;
   /** Whether the viewer is served from the start; `serveViewer` changes it. Default: true. */
   viewerServing?: boolean;
@@ -71,7 +76,7 @@ export type InstallationSocketOptions = {
   /** The most frames that may wait on the handlers, for each kind of stream (`DataStreamOptions`). */
   maxQueuedFrames?: number;
   retryMaxMs?: number;
-  /** A Kingdom that never answers the proof (one without Installation sockets) is treated as down. */
+  /** A server that never answers the proof (one without Installation sockets) is treated as down. */
   authTimeoutMs?: number;
   WebSocket?: typeof WebSocket;
 };
@@ -81,7 +86,7 @@ const frameSchema = z.object({ type: z.string() }).loose();
 const OPEN = 1;
 
 /**
- * Kingdom's live line to an Installation. It proves the installation's key, then receives a
+ * The authorizing server's live line to an Installation. It proves the installation's key, then receives a
  * snapshot of its inquiries and Signets on connect and again whenever one changes. While the
  * socket is down it polls the same reads, so nothing waits on the socket coming back. It also
  * serves bound relayed operations (`operations`), optional host extensions (`extensions`), viewer
@@ -160,18 +165,18 @@ export class InstallationSocket {
     this.connect();
   }
 
-  /** Tell Kingdom this installation is restarting (presence shows it as such), then close. */
+  /** Tell the server this installation is restarting (presence shows it as such), then close. */
   restarting() {
     this.send({ action: 'restarting' });
     this.close();
   }
 
-  /** Start or stop answering Kingdom's viewer frames (the owner's switch, changed on the machine). */
+  /** Start or stop answering the server's viewer frames (the owner's switch, changed on the machine). */
   serveViewer(serving: boolean) {
     this.viewer?.serve(serving);
   }
 
-  /** Attach a provider-specific Kingdom data-stream family to this socket. */
+  /** Attach a provider-specific data-stream family to this socket. */
   attachDataStreams<Key extends object, Snapshot, Append>(
     family: DataStreamFamily<Key, Snapshot, Append>,
     handlers: DataStreamHandlers<Key, Snapshot, Append>,
@@ -192,7 +197,7 @@ export class InstallationSocket {
 
   /**
    * Listen on an event channel of a Signet this installation holds (needs `eventStreams`): events
-   * from the moment Kingdom opens it, none from before.
+   * from the moment the server opens it, none from before.
    */
   openEventChannel(channel: EventStreamKey) {
     this.streams.openEventChannel(channel);
@@ -211,7 +216,7 @@ export class InstallationSocket {
     this.retryTimer = null;
     if (this.stopped) return;
     const Socket = this.options.WebSocket ?? WebSocket;
-    const socket = new Socket(kingdomUrl(this.options.url).replace(/^http/, 'ws'));
+    const socket = new Socket(authorizingServerOrigin(this.options.url).replace(/^http/, 'ws'));
     this.socket = socket;
     this.authTimer = setTimeout(
       () => this.dropDeadSocket(socket),

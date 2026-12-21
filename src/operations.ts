@@ -2,8 +2,7 @@ import type { ValidationResult } from '@inixiative/json-rules';
 import { z } from 'zod';
 
 /**
- * Operation picks (Aron, 2026-11-01: "any model whole, or whatever group of operations whole, or
- * to any degree of specificity"). A provider's catalog is a flat list of
+ * Operation picks. A provider's catalog is a flat list of
  * dotted leaf keys per resource kind (`commits.read`, `events.pull_request.review_requested`); the
  * nesting is carried by the dots and derived, never stored. A grant asks for `full` (everything the
  * resource has now and later, capped live by the integration's baseline) or picks at any node: a

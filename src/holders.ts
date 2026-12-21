@@ -8,7 +8,7 @@ import {
 } from './contracts';
 
 /**
- * A held Signet as Kingdom's extended `access/describe` reports it, with its `holder` (null for a
+ * A held Signet as the authorizing server's extended `access/describe` reports it, with its `holder` (null for a
  * person-held Signet). Read per entry (`parseSignetDescription`), so a resource this package can't
  * read costs that resource, never the holder.
  */
@@ -18,14 +18,14 @@ export const parseHeldSignetDescription = (value: unknown) => ({
 });
 
 export interface HolderView {
-  /** `described`: Kingdom answered; `revoked`: Kingdom refused the Signet (403); `unavailable`: no answer. */
+  /** `described`: the server answered; `revoked`: the server refused the Signet (403); `unavailable`: no answer. */
   status: 'described' | 'revoked' | 'unavailable';
   holder: SignetHolder | null;
   description: ParsedSignetDescription | null;
   checkedAt: number;
 }
 
-/** One held Signet: the Kingdom it is from, its id, and the credential file that presents it. */
+/** One held Signet: the server origin it is from, its id, and the credential file that presents it. */
 export type HeldSignetRef = { url: string; signetId: string; credentialFile: string };
 
 export type DescribeHeldSignet<Ref extends HeldSignetRef = HeldSignetRef> = (
@@ -60,7 +60,7 @@ export class SignetHolders<Ref extends HeldSignetRef = HeldSignetRef> {
     this.keyOf = options.keyOf ?? ((signet) => signet.credentialFile);
   }
 
-  /** The installation snapshot changed: what Kingdom holds may have too. */
+  /** The installation snapshot changed: what the server holds may have too. */
   stale() {
     for (const entry of this.cache.values()) entry.stale = true;
   }

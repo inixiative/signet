@@ -1,24 +1,24 @@
 import { expect, test } from 'bun:test';
 import {
   type ViewerHostFrame,
-  type ViewerKingdomFrame,
+  type ViewerServerFrame,
   viewerBodyChunkBytes,
   viewerHostFrameSchema,
-  viewerKingdomFrameSchema,
   viewerMaxRequestBodyBytes,
+  viewerServerFrameSchema,
 } from '../src/contracts';
 import { type ViewerHandlers, ViewerRelay, type ViewerSocketPeer } from '../src/viewerRelay';
 
 const origin = 'https://foundry.example.test';
 const line = (handlers: ViewerHandlers, serving = true) => {
-  const sent: ViewerKingdomFrame[] = [];
+  const sent: ViewerServerFrame[] = [];
   const state = { buffered: 0 };
   const errors: unknown[] = [];
   const relay = new ViewerRelay(
     handlers,
     {
       send: (frame) => {
-        sent.push(viewerKingdomFrameSchema.parse(frame));
+        sent.push(viewerServerFrameSchema.parse(frame));
         return true;
       },
       buffered: () => state.buffered,
@@ -47,8 +47,8 @@ const head = (
     hasBody: false,
     ...over,
   }) as ViewerHostFrame;
-const requestIdOf = (frame: ViewerKingdomFrame) => ('requestId' in frame ? frame.requestId : null);
-const bodyOf = (sent: ViewerKingdomFrame[], requestId: string) =>
+const requestIdOf = (frame: ViewerServerFrame) => ('requestId' in frame ? frame.requestId : null);
+const bodyOf = (sent: ViewerServerFrame[], requestId: string) =>
   Buffer.concat(
     sent.flatMap((frame) =>
       frame.action === 'viewer.response.body' && frame.requestId === requestId
@@ -56,7 +56,7 @@ const bodyOf = (sent: ViewerKingdomFrame[], requestId: string) =>
         : [],
     ),
   );
-const ended = (sent: ViewerKingdomFrame[], requestId: string) =>
+const ended = (sent: ViewerServerFrame[], requestId: string) =>
   sent.some(
     (frame) =>
       requestIdOf(frame) === requestId &&
@@ -133,7 +133,7 @@ test('a request body arrives whole; one past the limit is answered 413 and never
   expect(bodies).toHaveLength(1);
 });
 
-test('a viewer that is not served answers 403 and refuses sockets; switching it tells Kingdom and ends what was open', async () => {
+test('a viewer that is not served answers 403 and refuses sockets; switching it tells the server and ends what was open', async () => {
   let asked = 0;
   const closed: (number | undefined)[] = [];
   const { relay, sent, receive } = line(
@@ -364,7 +364,7 @@ test('a request whose body stops arriving is answered 408; frames after its last
   expect(sent.filter((frame) => requestIdOf(frame) === whole)).toHaveLength(1);
 });
 
-test('what the viewer sends is made fit for Kingdom: no set-cookie, close codes and reasons the wire allows, a refused socket closed', async () => {
+test('what the viewer sends is made fit for the server: no set-cookie, close codes and reasons the wire allows, a refused socket closed', async () => {
   let peer: ViewerSocketPeer | undefined;
   let accept = true;
   const { sent, receive, errors } = line({

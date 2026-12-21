@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { SignetClient } from './client';
-import { kingdomUrl } from './client';
+import { authorizingServerOrigin } from './client';
 import { signetPresentedFrameSchema } from './contracts';
 import type { DataStreamFamily, DataStreamHandlers, DataStreams } from './dataStreams';
 import type { EventStreamHandlers } from './eventStreams';
@@ -14,7 +14,7 @@ export type SignetSocketOptions = {
    * `onError`, or to this socket's when it has none.
    */
   eventStreams?: EventStreamHandlers;
-  /** Kingdom accepted (or renewed) the presentation; it holds until `expiresAt`. */
+  /** The authorizing server accepted (or renewed) the presentation; it holds until `expiresAt`. */
   onPresented?: (presentation: z.infer<typeof signetPresentedFrameSchema>) => void;
   /** The connection was lost; the socket reconnects, presents again and reopens what it held. */
   onDisconnected?: () => void;
@@ -22,7 +22,7 @@ export type SignetSocketOptions = {
   pingMs?: number;
   retryBaseMs?: number;
   retryMaxMs?: number;
-  /** A Kingdom that never answers the presentation is treated as down. */
+  /** A server that never answers the presentation is treated as down. */
   authTimeoutMs?: number;
   /** Stream opens sent per window, for each kind of stream (`DataStreamOptions`). */
   openBurst?: number;
@@ -34,10 +34,10 @@ export type SignetSocketOptions = {
   WebSocket?: typeof WebSocket;
 };
 
-/** Kingdom answered a presentation `signetRejected`: reported through `onError`, then retried. */
+/** The server answered a presentation `signetRejected`: reported through `onError`, then retried. */
 export class SignetPresentationRefused extends Error {
   constructor() {
-    super('Kingdom refused this Signet presentation');
+    super('The authorizing server refused this Signet presentation');
     this.name = 'SignetPresentationRefused';
   }
 }
@@ -47,7 +47,7 @@ const frameSchema = z.object({ type: z.string() }).loose();
 const OPEN = 1;
 
 /**
- * Kingdom's live line to a Signet presenter. It authenticates as that Signet's presentation
+ * The authorizing server's live line to a Signet presenter. It authenticates as that Signet's presentation
  * (`authenticateSignet`: the access token and a single-use proof bound to the Signet socket), renews
  * the presentation before the token expires (`renewPresentation`), holds the Signet's event
  * channels (`accessEvents` streams, `eventStreams`), and supports attaching provider-specific data
@@ -76,7 +76,7 @@ export class SignetSocket {
         openBurst: options.openBurst,
         openWindowMs: options.openWindowMs,
         maxQueuedFrames: options.maxQueuedFrames,
-        // Kingdom closed streams because the presentation lapsed: re-present on a new connection.
+        // The server closed streams because the presentation lapsed: re-present on a new connection.
         onPresentationExpired: () => this.socket?.close(),
       },
     );
@@ -96,7 +96,7 @@ export class SignetSocket {
     this.connect();
   }
 
-  /** Attach a provider-specific Kingdom data-stream family to this socket. */
+  /** Attach a provider-specific data-stream family to this socket. */
   attachDataStreams<Key extends object, Snapshot, Append>(
     family: DataStreamFamily<Key, Snapshot, Append>,
     handlers: DataStreamHandlers<Key, Snapshot, Append>,
@@ -106,13 +106,13 @@ export class SignetSocket {
 
   /**
    * Listen on one of this Signet's event channels, by its resource (needs `eventStreams`): events
-   * from the moment Kingdom opens it, none from before.
+   * from the moment the server opens it, none from before.
    */
   openEventChannel(resourceId: string) {
     this.streams.openEventChannel({ signetId: this.options.client.signetId, resourceId });
   }
 
-  /** Stop listening on a channel: Kingdom closes the stream. */
+  /** Stop listening on a channel: the server closes the stream. */
   leaveEventChannel(resourceId: string) {
     this.streams.leaveEventChannel({ signetId: this.options.client.signetId, resourceId });
   }
@@ -135,7 +135,9 @@ export class SignetSocket {
     this.retryTimer = null;
     if (this.stopped) return;
     const Socket = this.options.WebSocket ?? WebSocket;
-    const socket = new Socket(kingdomUrl(this.options.client.url).replace(/^http/, 'ws'));
+    const socket = new Socket(
+      authorizingServerOrigin(this.options.client.url).replace(/^http/, 'ws'),
+    );
     this.socket = socket;
     socket.onmessage = (event) => void this.receive(socket, String(event.data));
     socket.onclose = () => this.disconnected(socket);
@@ -165,7 +167,9 @@ export class SignetSocket {
         case 'signet': {
           const presented = signetPresentedFrameSchema.parse(frame);
           if (presented.signetId !== this.options.client.signetId) {
-            this.options.onError?.(Error('Kingdom presented another Signet on this socket'));
+            this.options.onError?.(
+              Error('The authorizing server presented another Signet on this socket'),
+            );
             socket.close();
             return;
           }
@@ -197,7 +201,7 @@ export class SignetSocket {
     }
   }
 
-  // The presentation is bounded by the access token; Kingdom closes every stream if none follows.
+  // The presentation is bounded by the access token; the server closes every stream if none follows.
   private scheduleRenewal(socket: WebSocket, expiresAt: string) {
     if (this.renewTimer) clearTimeout(this.renewTimer);
     const delay = Math.max(
@@ -213,7 +217,7 @@ export class SignetSocket {
     try {
       const { accessToken, proof } = await this.options.client.socketPresentation({ renew: true });
       this.sendOn(socket, { action: 'renewPresentation', accessToken, proof });
-      // Kingdom answers with `signet` (which reschedules); silence means the presentation is lost.
+      // The server answers with `signet` (which reschedules); silence means the presentation is lost.
       this.authTimer = setTimeout(() => socket.close(), this.options.authTimeoutMs ?? 10_000);
     } catch (error) {
       this.options.onError?.(error);

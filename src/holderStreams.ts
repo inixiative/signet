@@ -19,7 +19,7 @@ type AnyDataStreams = {
 };
 
 /**
- * The streams a holder keeps on one Kingdom socket, event channels and any provider-specific data
+ * The streams a holder keeps on one authorizing-server socket, event channels and any provider-specific data
  * stream families attached via `attach`: both sockets (`SignetSocket`, `InstallationSocket`) hold
  * them through this, and keep only how they name a stream and how they authenticate.
  */
@@ -43,7 +43,7 @@ export class HolderStreams {
       : null;
   }
 
-  /** Attach a custom Kingdom data-stream family to this socket's lifecycle and pacing. */
+  /** Attach a custom data-stream family to this socket's lifecycle and pacing. */
   attach<Key extends object, Snapshot, Append>(
     family: DataStreamFamily<Key, Snapshot, Append>,
     handlers: DataStreamHandlers<Key, Snapshot, Append>,

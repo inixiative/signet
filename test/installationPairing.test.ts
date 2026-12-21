@@ -452,7 +452,7 @@ test('a claimed registration still unapproved when its inquiry expires gives up'
       }),
       2000,
     );
-    expect(result).toBe('rejected: The registration expired in Kingdom before it was approved');
+    expect(result).toBe('rejected: The registration expired before it was approved');
   } finally {
     controller.abort();
     kingdom.stop();
@@ -479,7 +479,7 @@ test('a Kingdom unreachable at the deadline is reported as such, not as an expir
         onError: (error) => void errors.push(error),
         socketOptions: { pollMs: 10_000, retryBaseMs: 10 },
       }),
-    ).rejects.toThrow('Could not reach Kingdom to confirm the registration');
+    ).rejects.toThrow('Could not reach the authorizing server to confirm the registration');
   } finally {
     kingdom.stop();
   }
@@ -614,9 +614,7 @@ test('a claimed inquiry that vanishes (canceled) is reported as withdrawn', asyn
   }));
   const root = await mkdtemp(join(tmpdir(), 'signet-withdrawn-'));
   try {
-    await expect(pair(kingdom.url, root, {})).rejects.toThrow(
-      'The registration was withdrawn in Kingdom',
-    );
+    await expect(pair(kingdom.url, root, {})).rejects.toThrow('The registration was withdrawn');
   } finally {
     kingdom.stop();
   }
@@ -662,7 +660,7 @@ test('Kingdom refusing the key three times in a row, a backoff apart, ends the w
         onError: (error) => void errors.push(error),
         socketOptions: { pollMs: 20, retryBaseMs: 50 },
       }),
-    ).rejects.toThrow('Kingdom revoked this installation');
+    ).rejects.toThrow('The authorizing server revoked this installation');
   } finally {
     kingdom.stop();
   }

@@ -1,11 +1,10 @@
 import { z } from 'zod';
 
 /**
- * Integration events (Kingdom `docs/INTEGRATION-EVENTS.md`, Aron 2026-11-01). An integration that
- * receives its provider's events (a webhook endpoint, or a poll where the provider has none) fans
- * each one out to the Signet grants that reach it: the event kinds are operation leaves under
- * `events.`, picked like any other, and the grant's lens filters and trims the event. Live
- * only: a channel nobody holds open drops the event.
+ * Integration events. An integration that receives its provider's events (a webhook endpoint, or a
+ * poll where the provider has none) fans each one out to the Signet grants that reach it: the event
+ * kinds are operation leaves under `events.`, picked like any other, and the grant's lens filters
+ * and trims the event. Live only: a channel nobody holds open drops the event.
  */
 
 /** A provider identity an event names: a login or handle, and the provider's id when it gives one. */
@@ -16,12 +15,12 @@ export const eventPartySchema = z.strictObject({
 export type EventParty = z.infer<typeof eventPartySchema>;
 
 /**
- * One provider event, normalized. `id` is the event's identity: a UUID Kingdom mints once per
+ * One provider event, normalized. `id` is the event's identity: a UUID the server mints once per
  * event, after it has dropped a provider's retry, so it is the same on every channel the event
- * reaches. `eventId` is the provider's delivery id (or the notification id for a poll), which
- * Kingdom drops retries by and holders never see. `type` is `<provider event>.<action>`, e.g.
+ * reaches. `eventId` is the provider's delivery id (or the notification id for a poll), which the
+ * server drops retries by and holders never see. `type` is `<provider event>.<action>`, e.g.
  * `issue_comment.created`. `payload` is the provider's whole event as it arrived (the webhook body,
- * or the notification for a poll); the other fields are Kingdom's normalized reading of it.
+ * or the notification for a poll); the other fields are the server's normalized reading of it.
  */
 export const integrationEventSchema = z.strictObject({
   id: z.uuid(),
@@ -57,17 +56,17 @@ export const accountResourceKind = 'account';
 
 /**
  * An event kind's operation leaf: `events.<provider event>.<action>`, mirroring the provider's own
- * taxonomy (Aron, 2026-11-01). A grant picks it like any operation, a prefix (`events.pull_request.*`)
+ * taxonomy. A grant picks it like any operation, a prefix (`events.pull_request.*`)
  * or everything (`full`).
  */
 export const eventOperationKey = (type: IntegrationEvent['type']) => `events.${type}`;
 
 /**
  * The fields a lens can name on the `IntegrationEvent` rows at every `events.*` branch of an
- * operations lens: the envelope without `eventId`, which stays in Kingdom, and `type`, which rides
+ * operations lens: the envelope without `eventId`, which stays on the server, and `type`, which rides
  * outside the projected body (`accessEventsAppendSchema`), so a lens can neither trim them nor pick
  * or filter on them. `id` is the row's identifier: a lens can name it and can never drop it
- * (Kingdom refuses a lens that does). `payload` is one field: a lens keeps or drops it whole.
+ * (the server refuses a lens that does). `payload` is one field: a lens keeps or drops it whole.
  */
 export const integrationEventFieldSchema = integrationEventSchema
   .keyof()
@@ -77,7 +76,7 @@ export type IntegrationEventField = z.infer<typeof integrationEventFieldSchema>;
 /**
  * One append on a channel's stream. `type` rides outside the projected body, so lens trimming can
  * never drop what a holder routes by; `event` is the envelope as the grant's lens projects it
- * (json-rules `projectRows`), and always carries `id`, which a holder dedupes on. Kingdom caps the
+ * (json-rules `projectRows`), and always carries `id`, which a holder dedupes on. The server caps the
  * frame: when the projected event is over the cap it leaves `payload` out and sets `truncated`;
  * every other field arrives whole.
  */
@@ -89,10 +88,10 @@ export const accessEventsAppendSchema = z.strictObject({
 export type AccessEventsAppend = z.infer<typeof accessEventsAppendSchema>;
 
 /**
- * A channel's live stream is a Kingdom data stream: its family is
- * the operationId of Kingdom's snapshot route `GET /api/v1/access/events/{resourceId}/{signetId}`,
- * and its name that route's channel key (path fields sorted). The snapshot is always empty: there is
- * no backlog. Each append's payload is one `AccessEventsAppend`.
+ * A channel's live stream is a data stream: its family is the operationId of the snapshot route
+ * `GET /api/v1/access/events/{resourceId}/{signetId}`, and its name is that route's channel key
+ * (path fields sorted). The snapshot is always empty: there is no backlog. Each append's payload
+ * is one `AccessEventsAppend`.
  */
 export const accessEventsStreamFamily = 'accessEvents';
 export const accessEventsStreamName = (stream: { signetId: string; resourceId: string }) =>
@@ -111,7 +110,7 @@ export const parseAccessEventsStreamName = (name: string) => {
   });
   return parsed.success && rest.length === 0 ? parsed.data : null;
 };
-/** The empty snapshot, in Kingdom's `{ data }` envelope: a channel has no history. */
+/** The empty snapshot, in the `{ data }` envelope: a channel has no history. */
 export const accessEventsSnapshotSchema = z.object({
   data: z.strictObject({ events: z.tuple([]) }),
 });

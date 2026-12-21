@@ -88,7 +88,7 @@ Every installation uses one layout under a root per product: one directory per s
 
 ## Calling with a Signet
 
-`SignetClient.fromFile(credentialFile)` presents one enrolled Signet. It renews its access token and signs each call with the device key.
+`SignetClient.fromFile(credentialFile)` presents one enrolled Signet. It renews its access token and signs each call with the device key. Access tokens carried in credentials and socket presentations must match `accessTokenPattern` (`^[a-z][a-z0-9]*_[A-Za-z0-9_-]{43}$`), and renewal credentials must match `renewalCredentialPattern` (`^signet_renew_[A-Za-z0-9_-]{43}$`).
 
 - `describe()` returns what the Signet holds now.
 - `execute({ integrationId, operation, input })` runs one operation. Every call gets a new request id. Event and permission leaves cannot be executed.

@@ -2,6 +2,23 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.38.0 — Issuer-agnostic cleanup
+
+Breaking. Removes the remaining Kingdom-specific identifiers, error strings, and comments from `src/`. Wire formats, `/api/v1/access/*` paths, `ownerModelSchema`, `projectId`, and `renewalCredentialPattern` (`signet_renew_`) are unchanged.
+
+- **Renamed exports (no aliases):**
+  - `kingdomUrl` -> `authorizingServerOrigin`
+  - `ViewerKingdomFrame` -> `ViewerServerFrame`
+  - `viewerKingdomFrameSchema` -> `viewerServerFrameSchema`
+  - `viewerSocketMessageToKingdomFrameSchema` -> `viewerSocketMessageToServerFrameSchema`
+  - `viewerSocketCloseToKingdomFrameSchema` -> `viewerSocketCloseToServerFrameSchema`
+- **Access tokens (`src/contracts.ts`):** widens `accessTokenPattern` from `/^kingdom_[A-Za-z0-9_-]{43}$/` to `/^[a-z][a-z0-9]*_[A-Za-z0-9_-]{43}$/` so any issuer can use a single lowercase alphanumeric prefix while still rejecting multi-segment credentials (`signet_renew_`, `kingdom_run_`, `kingdom_refresh_`, `kingdom_bootstrap_`).
+- **Neutral error messages:** replaces Kingdom-specific wording in `authorizingServerOrigin`, `pairInstallation`, and `SignetSocket` / `SignetPresentationRefused` error messages.
+
+## 0.37.0 — Provider-agnostic protocol surface
+
+Breaking. Strips provider-specific Archive, GitHub, Chorus, Foundry thread/stream, subscription, and project-run contracts out of `@inixiative/signet` (moved to `@inixiative/integrations`). Keeps only generic Signet protocol, proofs, grants, lenses, relayed operations (`src/relayedOperations.ts`), data streams, event streams, and viewer relay primitives.
+
 ## 0.36.0 — Single-request GitHub write contracts with branch/path Signet lenses (R-2026-12-15-05)
 
 - **GitHub (`src/github.ts`):** replaces low-level `trees.create`, REST `commits.create(tree, parents)`, and `refs.create(ref, objectId)` with single-request, lens-enforced write contracts: `refs.create({ branch, objectId })` (row `{ branch }`), `commits.create({ branch, expectedHeadSha, message, changes })` for GitHub GraphQL `createCommitOnBranch` (one `{ branch, path }` row per addition/deletion), and `pulls.create` (row `{ head, base }`). Hardens `gitBranchNameSchema` (rejects `refs/*` aliases) and `isSafeRepositoryFilePath` (rejects `CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`, duplicate paths, and blank commit headlines).

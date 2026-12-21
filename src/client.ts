@@ -30,8 +30,8 @@ import {
 import { readPrivateJson, writePrivateJson } from './files';
 import { createSignetProof, keyThumbprint } from './proof';
 
-/** A Kingdom API origin: HTTPS, or HTTP on loopback, with no path or credentials. */
-export const kingdomUrl = (value: string) => {
+/** An authorizing server API origin: HTTPS, or HTTP on `localhost`, `127.0.0.1`, or `[::1]`, with no path or credentials. */
+export const authorizingServerOrigin = (value: string) => {
   const url = new URL(value);
   if (
     url.username ||
@@ -42,14 +42,14 @@ export const kingdomUrl = (value: string) => {
     (url.protocol !== 'https:' &&
       !(url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
   )
-    throw Error('Kingdom requires an HTTPS origin or loopback HTTP');
+    throw Error('Authorizing server requires an HTTPS origin or loopback HTTP');
   return url.origin;
 };
 
 /** What a presenting client keeps on disk (0600) for one enrolled Signet. */
 export const signetCredentialSchema = z
   .object({
-    url: z.string().transform(kingdomUrl),
+    url: z.string().transform(authorizingServerOrigin),
     signetId: z.uuid(),
     owner: ownerRefSchema.optional(),
     enrollmentId: z.uuid(),
@@ -124,7 +124,7 @@ function abortable<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
 
 type ErrorInfo = { detail?: string; refusal?: string; refusalMessage?: string };
 
-/** Kingdom's JSON reason and optional structured refusal (`details[0].code`), else raw body text. */
+/** The server's JSON reason and optional structured refusal (`details[0].code`), else raw body text. */
 const errorInfo = async (response: Response): Promise<ErrorInfo> => {
   const text = (await response.text().catch(() => '')).slice(0, 65_536).trim();
   try {
@@ -147,7 +147,7 @@ const errorInfo = async (response: Response): Promise<ErrorInfo> => {
   return { detail: text.replace(/\s+/g, ' ').slice(0, 500) || undefined };
 };
 
-/** POST to Kingdom's access API and return the response's `data`. */
+/** POST to the authorizing server's access API and return the response's `data`. */
 export async function signetPost(
   url: string,
   action: string,
@@ -162,7 +162,7 @@ export async function signetPost(
   const serialized = JSON.stringify(body);
   onDispatch?.();
   signal.throwIfAborted();
-  const pendingResponse = fetch(`${kingdomUrl(url)}/api/v1/access/${action}`, {
+  const pendingResponse = fetch(`${authorizingServerOrigin(url)}/api/v1/access/${action}`, {
     method: 'POST',
     redirect: 'error',
     signal,
@@ -206,7 +206,7 @@ export async function signetPost(
     .data;
 }
 
-/** A DPoP proof for an arbitrary Kingdom HTTP request (`method` + `path`, e.g. `/api/v1/systemFile`), bound to a fresh nonce. */
+/** A DPoP proof for an arbitrary server HTTP request (`method` + `path`, e.g. `/api/v1/systemFile`), bound to a fresh nonce. */
 export async function signetProofFor(
   url: string,
   method: string,
@@ -228,13 +228,13 @@ export async function signetProofFor(
     privateKey: key,
     publicKey: signetPublicKey(key),
     nonce,
-    url: `${kingdomUrl(url)}${path}`,
+    url: `${authorizingServerOrigin(url)}${path}`,
     method: method.toUpperCase(),
     token,
   });
 }
 
-/** A DPoP proof for one call to `action`, bound to a fresh Kingdom nonce (and the token, if any). */
+/** A DPoP proof for one call to `action`, bound to a fresh server nonce (and the token, if any). */
 export const signetProof = (
   url: string,
   action: string,
@@ -248,7 +248,7 @@ export const signetProof = (
 
 /**
  * A call signed by the caller's key with no access token: an Installation acting as itself, or a
- * person acting through `headers` (their Kingdom API token).
+ * person acting through `headers` (their API token).
  */
 async function keyPost<T>(
   url: string,
@@ -294,7 +294,7 @@ export async function bootstrapInfrastructureResource(
   return { installationId, infrastructureResourceId, signet };
 }
 
-/** Make this installation known to Kingdom. Idempotent for the same key. */
+/** Make this installation known to the authorizing server. Idempotent for the same key. */
 export const registerInstallation = (
   url: string,
   keyFile: string,
@@ -312,7 +312,7 @@ export const registerInstallation = (
     ),
   );
 
-/** Ask to be registered as an integration; a person claims the review code in Kingdom. */
+/** Ask to be registered as an integration; a person claims the review code on the authorizing server. */
 export const requestRegistration = (
   url: string,
   keyFile: string,
@@ -381,7 +381,7 @@ export const cancelInstallationInquiry = (
   );
 
 /**
- * Collect the Signet an approved inquiry minted. Returns null while it awaits review (Kingdom
+ * Collect the Signet an approved inquiry minted. Returns null while it awaits review (the server
  * answers 409) and throws once it is declined, denied or past its delivery deadline (403).
  */
 export async function collectSignet(
@@ -432,7 +432,7 @@ export async function awaitSignet(
 }
 
 /**
- * Ask for a Signet, to be presented with this key. Kingdom records a `signetRequest` Inquiry
+ * Ask for a Signet, to be presented with this key. The authorizing server records a `signetRequest` Inquiry
  * (approved at once when the caller manages every integration it asks on); pass the
  * returned `requestId` to `collectSignet` or `awaitSignet`.
  */
@@ -580,7 +580,7 @@ export class SignetClient {
     private credentialFile: string,
     readonly signetId: string,
   ) {
-    this.url = kingdomUrl(url);
+    this.url = authorizingServerOrigin(url);
   }
   /** A client for the Signet a credential file holds. */
   static async fromFile(credentialFile: string) {
@@ -643,7 +643,7 @@ export class SignetClient {
     await this.credentials(true, signal);
     signal.throwIfAborted();
   }
-  /** Renews the Signet access token if needed and returns `Authorization: DPoP …` + `DPoP` headers for any Kingdom endpoint. */
+  /** Renews the Signet access token if needed and returns `Authorization: DPoP …` + `DPoP` headers for any server endpoint. */
   async authHeaders(
     method: string,
     path: string,
@@ -697,7 +697,7 @@ export class SignetClient {
   }
   /**
    * The access token and a proof bound to the Signet socket, for `authenticateSignet` (or, with
-   * `renew`, a freshly renewed token for `renewPresentation`). Each proof spends one Kingdom nonce.
+   * `renew`, a freshly renewed token for `renewPresentation`). Each proof spends one server nonce.
    */
   async socketPresentation(options: SignetRequestOptions & { renew?: boolean } = {}) {
     const signal = requestSignal(options);

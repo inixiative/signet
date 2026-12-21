@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  authorizingServerOrigin,
   cancelInstallationInquiry,
   collectSignet,
   enrollInstallationSignet,
@@ -9,7 +10,6 @@ import {
   generateSignetKey,
   installationInquiries,
   installationSignets,
-  kingdomUrl,
   registerInstallation,
   requestRegistration,
   SignetHttpError,
@@ -74,7 +74,7 @@ export async function withHoldLock<T>(directory: string, fn: () => Promise<T>): 
 
 /**
  * Keeps a credential file for every Signet a snapshot lists: enrolls this installation's key when
- * Kingdom reports no current enrollment for it, or when the file holds an enrollment Kingdom no
+ * the server reports no current enrollment for it, or when the file holds an enrollment the server no
  * longer reports as current (a key rotation, a revoked or expired enrollment). Files are never
  * deleted here: a Signet missing from a snapshot (a paused integration) keeps its file.
  */
@@ -104,7 +104,7 @@ export async function holdInstallationSignets(
 
 export type PersonSignet = {
   signetId: string;
-  /** The Signet's current revision, as the person read it (`/me/overview`); Kingdom refuses a stale one. */
+  /** The Signet's current revision; the authorizing server refuses a stale one. */
   expectedRevision: number;
   owner?: OwnerRef;
 };
@@ -118,7 +118,7 @@ export type HeldPersonSignet = {
 };
 
 /**
- * Enrolls this installation's key on Signets issued to the person a Kingdom API token belongs to,
+ * Enrolls this installation's key on Signets issued to the person an API token belongs to,
  * under the same lock as `holdInstallationSignets`, so a person login and an installation sync
  * never enroll over each other. A Signet whose credential file already parses is kept unless
  * `replace` is set. The token authorizes the enrollment and is never written.
@@ -161,7 +161,7 @@ export async function holdPersonSignets(
   });
 }
 
-/** Which Signets each Kingdom lists for this installation: one read per Kingdom; null when it refused or is unreachable. */
+/** Which Signets each authorizing server lists for this installation: one read per server; null when it refused or is unreachable. */
 export async function listedSignets(root: string, urls: readonly string[]) {
   const listed = new Map<string, Set<string> | null>();
   await Promise.all(
@@ -181,7 +181,7 @@ export async function listedSignets(root: string, urls: readonly string[]) {
 
 /**
  * The local file of a Signet this installation holds. A missing file, or one this client cannot
- * read (an older signet client wrote it), is enrolled again now if Kingdom still lists the Signet.
+ * read (an older signet client wrote it), is enrolled again now if the server still lists the Signet.
  */
 export async function heldSignetFile(root: string, url: string, signetId: string) {
   const { keyFile, directory } = await installationDirectory(root, url);
@@ -199,12 +199,12 @@ export async function heldSignetFile(root: string, url: string, signetId: string
 }
 
 /**
- * Withdraws every open registration of this installation, so a later approval in Kingdom mints no
+ * Withdraws every open registration of this installation, so a later approval mints no
  * integration nothing collects. One pairing runs at a time per installation, so every open
- * registration belongs to a pairing that no longer waits. Kingdom's refusals are thrown.
+ * registration belongs to a pairing that no longer waits. Server refusals are thrown.
  */
 export async function withdrawRegistration(root: string, url: string) {
-  const origin = kingdomUrl(url);
+  const origin = authorizingServerOrigin(url);
   const { keyFile } = installationPaths(root, origin);
   if (!existsSync(keyFile)) return [];
   const { inquiries } = await installationInquiries(origin, keyFile);
@@ -225,7 +225,7 @@ export type InstallationPairing = {
   onReview: (review: { reviewCode: string; review: string; expiresAt: string }) => void;
   confirmOwner?: (owner: { ownerName: string | null; owner: OwnerRef | null }) => Promise<boolean>;
   /**
-   * Failures while waiting (a poll Kingdom refused, a dropped socket); waiting continues, except
+   * Failures while waiting (a poll the server refused, a dropped socket); waiting continues, except
    * at the deadline, where repeated failures end it.
    */
   onError?: (error: unknown) => void;
@@ -234,7 +234,7 @@ export type InstallationPairing = {
 };
 
 /**
- * Registers the installation's key. Kingdom retires the key of an Installation it removed (its
+ * Registers the installation's key. The authorizing server retires the key of an Installation it removed (its
  * unclaimed or orphaned sweep, or a disconnect), so a machine still around answers that refusal
  * by setting the old key aside, making a new one, and registering once more. Under the hold lock,
  * and only if the key is still the refused one, so two pairings rotate it once.
@@ -261,12 +261,12 @@ async function registerWithLiveKey(
 }
 
 /**
- * Registers this installation with Kingdom and asks to become an owner's integration. A person
- * claims the review code in Kingdom; the installation hears the outcome over its socket (polling
+ * Registers this installation with the authorizing server and asks to become an owner's integration. A person
+ * claims the review code on the server; the installation hears the outcome over its socket (polling
  * while the socket is down), confirms the owner, and collects its Signet.
  */
 export async function pairInstallation(input: InstallationPairing) {
-  const url = kingdomUrl(input.url);
+  const url = authorizingServerOrigin(input.url);
   const { directory, keyFile } = await installationDirectory(input.root, url);
   await registerWithLiveKey(url, directory, keyFile, {
     kind: input.kind,
@@ -324,7 +324,9 @@ export async function pairInstallation(input: InstallationPairing) {
         refusals.length = 0;
         const unread = snapshot.dropped.filter((drop) => drop.list === 'inquiries');
         if (unread.length)
-          input.onError?.(Error(`Could not read ${unread.length} inquiries from Kingdom`));
+          input.onError?.(
+            Error(`Could not read ${unread.length} inquiries from the authorizing server`),
+          );
         const settled = settledInquiry(snapshot, earlier, baseline.declinedAt, claimed);
         if (settled) return finish(settled);
         const inquiry = newInquiry(snapshot, earlier);
@@ -332,7 +334,7 @@ export async function pairInstallation(input: InstallationPairing) {
         claimed = true;
         if (inquiry.expiresAt !== waitUntil) arm(inquiry.expiresAt);
       };
-      // Kingdom refuses a revoked installation's key (the revoke frame only reaches a live socket),
+      // The server refuses a revoked installation's key (the revoke frame only reaches a live socket),
       // but a 401 can also be a passing failure; only a refusal that persists ends the wait.
       const refused = (error: unknown) => {
         const refusal =
@@ -385,9 +387,11 @@ export async function pairInstallation(input: InstallationPairing) {
   if (input.confirmOwner && !(await input.confirmOwner(inquiry)))
     throw Error('Not collected: the owner was not confirmed');
   if (!inquiry.integrationId)
-    throw Error('Kingdom approved the registration without naming the integration it created');
+    throw Error(
+      'The authorizing server approved the registration without naming the integration it created',
+    );
   const collected = await collectSignet(url, keyFile, inquiry.id);
-  if (!collected) throw Error('Kingdom has not released the Signet yet; try again');
+  if (!collected) throw Error('The authorizing server has not released the Signet yet; try again');
   const credentialFile = signetCredentialFile(directory, collected.signetId);
   await saveCollectedSignet(credentialFile, url, keyFile, collected);
   return {
@@ -409,17 +413,19 @@ const maxTimerMs = 2 ** 31 - 1;
 const expiryGraceMs = 5_000;
 /** Consecutive refusals of this installation's key, a backoff step apart, that mean revoked. */
 const refusalsToRevoke = 3;
-/** Kingdom can still approve these. */
+/** The authorizing server can still approve these. */
 const openStatuses = new Set(['sent', 'changesRequested']);
 
 type Snapshot = Pick<InstallationSnapshot, 'pending' | 'declinedAt' | 'inquiries' | 'dropped'>;
 
 const expired = () => Error('The review code expired before it was claimed; pair again');
-const revoked = () => Error('Kingdom revoked this installation');
-const withdrawn = () => Error('The registration was withdrawn in Kingdom');
-const unapproved = () => Error('The registration expired in Kingdom before it was approved');
+const revoked = () => Error('The authorizing server revoked this installation');
+const withdrawn = () => Error('The registration was withdrawn');
+const unapproved = () => Error('The registration expired before it was approved');
 const unconfirmed = () =>
-  Error('Could not reach Kingdom to confirm the registration; check Kingdom before pairing again');
+  Error(
+    'Could not reach the authorizing server to confirm the registration; check it before pairing again',
+  );
 
 const newInquiry = (snapshot: Snapshot, earlier: Set<string>) =>
   snapshot.inquiries.find((item) => item.type === 'registerIntegration' && !earlier.has(item.id));
@@ -431,11 +437,11 @@ const settledInquiry = (
   claimed: boolean,
 ) => {
   if (snapshot.declinedAt && snapshot.declinedAt !== earlierDeclinedAt)
-    return Error('The registration was declined in Kingdom');
+    return Error('The registration was declined');
   const inquiry = newInquiry(snapshot, earlier);
   if (inquiry?.status === 'approved') return inquiry;
   if (inquiry && !openStatuses.has(inquiry.status))
-    return Error(`The registration was ${inquiry.status} in Kingdom`);
+    return Error(`The registration was ${inquiry.status}`);
   // An inquiry this package couldn't read is not a withdrawn or expired one: keep waiting.
   if (!inquiry && snapshot.dropped.some((drop) => drop.list === 'inquiries')) return null;
   // A canceled inquiry is soft-deleted, so it drops out of the snapshot.

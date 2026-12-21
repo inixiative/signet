@@ -3,19 +3,19 @@ import { chmod, lstat, mkdir, readdir } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  authorizingServerOrigin,
   generateSignetKey,
-  kingdomUrl,
   type SignetCredential,
   signetCredentialSchema,
 } from './client';
 import { readPrivateJson, writePrivateJson } from './files';
 
 /**
- * Where an installation keeps what it holds for one Kingdom under `root`, without creating
- * anything: one directory per Kingdom host, its key, and one file per Signet.
+ * Where an installation keeps what it holds for one authorizing server under `root`, without creating
+ * anything: one directory per server host, its key, and one file per Signet.
  */
 export function installationPaths(root: string, url: string) {
-  const directory = join(resolve(root), new URL(kingdomUrl(url)).host);
+  const directory = join(resolve(root), new URL(authorizingServerOrigin(url)).host);
   return { directory, keyFile: join(directory, 'installation-key.json') };
 }
 
@@ -63,7 +63,7 @@ export const heldSignetCredential = async (credentialFile: string) => {
   return parsed.success ? parsed.data : null;
 };
 
-/** Every Signet credential file in one Kingdom's installation directory that parses; others are skipped. */
+/** Every Signet credential file in one server's installation directory that parses; others are skipped. */
 export async function heldCredentials(directory: string): Promise<HeldCredential[]> {
   const names = await readdir(directory).catch(() => [] as string[]);
   const held = await Promise.all(

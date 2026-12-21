@@ -21,7 +21,7 @@ export type EventStreamKey = { signetId: string; resourceId: string };
 /** A jump in a channel's `seq`: the last one seen (`after`), and the one that arrived (`seq`). */
 export type EventStreamGap = DataStreamGap;
 
-/** What a holder does with its event channels. `reason` is null when Kingdom gave none. */
+/** What a holder does with its event channels. `reason` is null when the server gave none. */
 export type EventStreamHandlers = {
   /**
    * One event, as this channel's Signet projects it, with the stream's `seq`. Every readable append
@@ -35,19 +35,19 @@ export type EventStreamHandlers = {
     seq: number,
   ) => void | Promise<void>;
   /**
-   * Kingdom opened the channel: events arrive from now. Again after every reopen (a reconnect, a
+   * The server opened the channel: events arrive from now. Again after every reopen (a reconnect, a
    * revision, a re-presentation); what was published in between was not delivered and never will be.
    */
   onOpened?: (channel: EventStreamKey) => void | Promise<void>;
   /**
    * The channel's `seq` broke its run (it jumped ahead, or went back), reported just before the
-   * event that showed it (which is delivered). Either Kingdom counted afresh and nothing was lost,
+   * event that showed it (which is delivered). Either the server counted afresh and nothing was lost,
    * or the appends in between never arrived; neither can be read again.
    */
   onGap?: (channel: EventStreamKey, gap: EventStreamGap) => void;
-  /** Kingdom ended the channel for good, or refused to open it (`rejected`); it is not reopened. */
+  /** The server ended the channel for good, or refused to open it (`rejected`); it is not reopened. */
   onClosed?: (channel: EventStreamKey, reason: DataStreamCloseReason) => void;
-  /** Kingdom closed the channel for a reason it is reopened after (a revision, an offline host). */
+  /** The server closed the channel for a reason it is reopened after (a revision, an offline host). */
   onReopening?: (channel: EventStreamKey, reason: ReopenedCloseReason) => void;
   /** A frame or an append that didn't parse; the channel goes on. */
   onError?: (error: unknown) => void;
@@ -55,13 +55,13 @@ export type EventStreamHandlers = {
 
 export type EventStreamOptions = DataStreamOptions;
 
-// A Kingdom ahead of this package may add a field: read what is known rather than lose the event.
+// A server ahead of this package may add a field: read what is known rather than lose the event.
 const appendSchema = accessEventsAppendSchema.strip();
 
 const eventStreamFamily: DataStreamFamily<EventStreamKey, null, AccessEventsAppend> = {
   name: accessEventsStreamName,
   owns: (stream) => parseAccessEventsStreamName(stream) !== null,
-  // Kingdom's snapshot is always empty, so one that isn't costs nothing: say so and keep listening.
+  // The snapshot is always empty, so one that isn't costs nothing: say so and keep listening.
   snapshot: (payload) => ({
     snapshot: null,
     ...(accessEventsSnapshotSchema.safeParse(payload).success
@@ -77,7 +77,7 @@ const eventStreamFamily: DataStreamFamily<EventStreamKey, null, AccessEventsAppe
 };
 
 /**
- * A holder's `accessEvents` streams on one Kingdom socket (`DataStreams`), one per channel. Live
+ * A holder's `accessEvents` streams on one authorizing-server socket (`DataStreams`), one per channel. Live
  * only: the snapshot is always empty and nothing is replayed, so an event published while the
  * channel wasn't open is gone. Every append that arrives is delivered; a jump in `seq` is reported
  * (`onGap`), never a reason to drop or reopen.

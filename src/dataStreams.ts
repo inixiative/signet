@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Why Kingdom closed a holder's stream (sent on `closed` and `openRejected`). `revoked`, `revised`,
+ * Why the authorizing server closed a holder's stream (sent on `closed` and `openRejected`). `revoked`, `revised`,
  * `expired` and `enrollmentRevoked` are about the holder's own Signet and nothing else. Whatever
  * changed elsewhere (a Signet it was issued from, a budget) closes as `unauthorized`, with no
  * further reason, and only when nothing admits the stream any more.
@@ -22,7 +22,7 @@ export const dataStreamWireCloseReasonSchema = z.enum([
 ]);
 export type DataStreamWireCloseReason = z.infer<typeof dataStreamWireCloseReasonSchema>;
 
-/** Why a stream ended; `rejected` when Kingdom refused the open without a reason, null when it gave none. */
+/** Why a stream ended; `rejected` when the server refused the open without a reason, null when it gave none. */
 export type DataStreamCloseReason = DataStreamWireCloseReason | 'rejected' | null;
 
 /**
@@ -43,7 +43,7 @@ export const closeIsReopened = (reason: DataStreamCloseReason): reason is Reopen
 export type DataStreamGap = { after: number; seq: number };
 
 /**
- * What tells one family of Kingdom data streams from another; the rest (opening, Kingdom's control
+ * What tells one family of data streams from another; the rest (opening, control
  * frames, retry, re-presenting) is the same for all of them.
  */
 export type DataStreamFamily<Key extends object, Snapshot, Append> = {
@@ -75,19 +75,19 @@ export type DataStreamHandlers<Key extends object, Snapshot, Append> = {
   /** Only a `deliver` family reports gaps; a `resync` family reopens instead. */
   onGap?: (key: Key, gap: DataStreamGap) => void;
   onClosed?: (key: Key, reason: DataStreamCloseReason) => void;
-  /** Kingdom closed the stream for a reason it is reopened after; nothing is heard until it opens. */
+  /** The server closed the stream for a reason it is reopened after; nothing is heard until it opens. */
   onReopening?: (key: Key, reason: ReopenedCloseReason) => void;
   onError?: (error: unknown) => void;
 };
 
 export type DataStreamOptions = {
   retryBaseMs?: number;
-  /** An open Kingdom never answers is sent again after this long (a relay waits up to its operation's timeout). */
+  /** An open the server never answers is sent again after this long (a relay waits up to its operation's timeout). */
   openTimeoutMs?: number;
-  /** Kingdom closed a stream because the socket's presentation lapsed: re-present, then reopen. */
+  /** The server closed a stream because the socket's presentation lapsed: re-present, then reopen. */
   onPresentationExpired?: () => void;
   /**
-   * Opens sent per window; the rest wait their turn. Kingdom closes a socket that sends more than
+   * Opens sent per window; the rest wait their turn. The server closes a socket that sends more than
    * 120 frames in ten seconds and refuses frames beyond 32 queued, so a holder of many streams
    * that opened them all at once after every reconnect would never stay connected.
    */
@@ -97,7 +97,7 @@ export type DataStreamOptions = {
    * The most frames that may wait on the handlers (1,000 unless set). Past it appends are dropped
    * and reported (`onError`) until the handlers catch up: a `resync` stream then reopens for a
    * fresh snapshot, a `deliver` stream reports the gap, at the next append or once the handlers
-   * have caught up, whichever comes first. Kingdom's control frames and snapshots are few and
+   * have caught up, whichever comes first. Control frames and snapshots are few and
    * always wait.
    */
   maxQueuedFrames?: number;
@@ -149,16 +149,14 @@ type StreamState<Key> = {
 };
 
 /**
- * One family of a holder's streams on one Kingdom socket, as Kingdom's data-stream primitive and
- * its web client run them (Kingdom `docs/claude/WEBSOCKETS.md`, `packages/ui/src/lib/ws/
- * createApiWebsocket.ts`, which isn't published): one open in flight per stream, a snapshot
- * carrying `seq`, then appends. What a repeated or jumped `seq` means is the family's (`gap`). No
- * replay. Frames are handled one at a time, so an append never overtakes the snapshot before it.
- * The socket that owns it sends and re-authenticates.
+ * One family of a holder's streams on one authorizing-server socket: one open in flight per stream,
+ * a snapshot carrying `seq`, then appends. What a repeated or jumped `seq` means is the family's
+ * (`gap`). No replay. Frames are handled one at a time, so an append never overtakes the snapshot
+ * before it. The socket that owns it sends and re-authenticates.
  */
 export class DataStreams<Key extends object, Snapshot, Append> {
   private readonly streams = new Map<string, StreamState<Key>>();
-  /** Closes this holder sent and Kingdom hasn't acknowledged yet, per stream (answered in order). */
+  /** Closes this holder sent and the server hasn't acknowledged yet, per stream (answered in order). */
   private readonly leaving = new Map<string, number>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private queue: Promise<void> = Promise.resolve();
@@ -198,7 +196,7 @@ export class DataStreams<Key extends object, Snapshot, Append> {
     this.sendOpen(stream);
   }
 
-  /** Leave a stream: Kingdom closes it. */
+  /** Leave a stream: the server closes it. */
   leave(key: Key) {
     const stream = this.family.name(key);
     if (!this.streams.delete(stream)) return;
@@ -247,7 +245,7 @@ export class DataStreams<Key extends object, Snapshot, Append> {
     return true;
   }
 
-  // A handler slower than Kingdom would grow the queue without end. The dropped append shows as a
+  // A handler slower than the server would grow the queue without end. The dropped append shows as a
   // break in `seq` on the next one handled, or in `caughtUp` when none follows.
   private overflows(frame: Record<string, unknown>) {
     const full = this.queued >= atLeastOne(this.options.maxQueuedFrames, 1_000);
@@ -323,7 +321,7 @@ export class DataStreams<Key extends object, Snapshot, Append> {
         return this.closedBy(frame.stream, frame.reason ?? 'rejected');
       case 'closed':
         // Our own close is only acknowledged (no reason, or `left`); a close with any other reason,
-        // or one we didn't ask for, is Kingdom ending the stream.
+        // or one we didn't ask for, is the server ending the stream.
         if ((frame.reason ?? 'left') === 'left' && this.acknowledge(frame.stream)) return;
         return this.closedBy(frame.stream, frame.reason ?? null);
     }
@@ -340,7 +338,7 @@ export class DataStreams<Key extends object, Snapshot, Append> {
       this.options.onPresentationExpired?.();
       return;
     }
-    // A revision is usually ready at once; a Kingdom that refuses that reopen too is backed off.
+    // A revision is usually ready at once; a server that refuses that reopen too is backed off.
     if (reason === 'hostOffline' || state.reopenedAtOnce) return this.retry(stream, state);
     state.reopenedAtOnce = true;
     this.reopen(stream);

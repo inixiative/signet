@@ -4,10 +4,10 @@ import { lensNarrowingSchema } from './lens';
 import { operationPickSchema, resolvedOperationsSchema } from './operations';
 
 /**
- * What a Signet revision grants, one row per resource (Aron, 2026-11-01). False polymorphism on
+ * What a Signet revision grants, one row per resource. False polymorphism on
  * `resourceModel`: an `IntegrationResource` row carries its operations (`full`, or the leaves its
- * picks resolved to) and its lens; a `Project` row names a Kingdom project
- * the Signet may be used in, and nothing else. Artifacts may join later.
+ * picks resolved to) and its lens; a `Project` row names a project
+ * the Signet may be used in, and nothing else.
  */
 export const grantResourceModelSchema = z.enum(['IntegrationResource', 'Project']);
 export type GrantResourceModel = z.infer<typeof grantResourceModelSchema>;
@@ -55,7 +55,7 @@ export const grantWhereSchema = z.record(z.string(), z.unknown()).superRefine((w
 });
 
 /**
- * A where as Kingdom stores and shows it: read as it is, whatever its size. Kingdom checked it when
+ * A where as the authorizing server stores and shows it: read as it is, whatever its size. The server checked it when
  * it was asked, and a holder must never lose its own grant row over a condition it can't act on.
  */
 export const storedWhereSchema = z.record(z.string(), z.unknown());
@@ -68,7 +68,7 @@ const grantedShape = {
   /** This row's own narrowing of the kind's operations lens; absent reads every branch of it. */
   lens: lensNarrowingSchema.optional(),
   /**
-   * What may go in: the condition this row's calls must meet, whole. Kingdom checks it at
+   * What may go in: the condition this row's calls must meet, whole. The server checks it at
    * admission; a holder never gates on it. It names no other Signet and no path.
    */
   where: storedWhereSchema.optional(),
@@ -80,7 +80,7 @@ const integrationResourceShape = {
 };
 /**
  * A row over a scope, not one resource: every resource of `kind` on the integration, now and later,
- * or with `projectId` only those in that Kingdom Project. Which scope a row names is what was
+ * or with `projectId` only those in that Project. Which scope a row names is what was
  * granted, never something a reader may assume.
  */
 const integrationScopeShape = {
@@ -118,7 +118,7 @@ export const projectGrantSchema = z.strictObject({
   resourceModel: z.literal('Project'),
   projectId: z.uuid(),
 });
-/** One stored grant row, as Kingdom writes it on a revision. */
+/** One stored grant row, as the authorizing server writes it on a revision. */
 export const grantResourceSchema = z.discriminatedUnion('resourceModel', [
   integrationResourceGrantSchema,
   integrationScopeGrantSchema,
@@ -134,9 +134,9 @@ export type ProjectGrant = z.infer<typeof projectGrantSchema>;
  * of the integration the resource is on, and that integration's catalog `provider` when it has one
  * (a holder who is not in the integration's owner cannot read the integration, and still needs to
  * know what it was granted). `externalId`, the provider's own id for the resource, is
- * sent only where the holder acts by it; Kingdom keeps every other provider id to itself. A Signet reaches resources on any number of integrations, so each row names
+ * sent only where the holder acts by it; the server keeps every other provider id to itself. A Signet reaches resources on any number of integrations, so each row names
  * its own. `id` is the row's own id, which a request to remove it names. Read paths stay loose (a
- * field a newer Kingdom adds is dropped, not fatal).
+ * field a newer server adds is dropped, not fatal).
  */
 const heldRow = { id: z.uuid() };
 const heldProvider = { provider: z.string().min(1).max(80).optional() };
@@ -187,14 +187,14 @@ const askedByKind = {
 };
 /**
  * A resource an Installation asks for by kind, and optionally name, while it registers: the
- * integration it will become does not exist yet, so the kind alone names the resource. Kingdom
+ * integration it will become does not exist yet, so the kind alone names the resource. The server
  * resolves it to the resource's id before anyone reviews it.
  */
 export const registeredResourceKindSchema = z.strictObject(askedByKind);
 /**
  * A resource asked for by kind on an existing integration, when the asker does not know its id.
  * `externalId` names one resource of that kind; without it the ask reaches every resource of the
- * kind on the integration. Kingdom resolves the ask to resource ids before anyone reviews it.
+ * kind on the integration. The server resolves the ask to resource ids before anyone reviews it.
  */
 export const requestedResourceKindSchema = z.strictObject({
   ...askedByKind,

@@ -16,7 +16,7 @@ export * from './relayedOperations';
 
 const token43 = /^[A-Za-z0-9_-]{43}$/;
 
-export const accessTokenPattern = /^kingdom_[A-Za-z0-9_-]{43}$/;
+export const accessTokenPattern = /^[a-z][a-z0-9]*_[A-Za-z0-9_-]{43}$/;
 export const renewalCredentialPattern = /^signet_renew_[A-Za-z0-9_-]{43}$/;
 export const nonceSchema = z.string().regex(token43);
 
@@ -80,7 +80,7 @@ export const namedOwnerSchema = z
     }
   });
 
-/** Kingdom's canonical owner key: `ownerModel:userId:organizationId:spaceId`, absent ids empty. */
+/** Canonical owner key: `ownerModel:userId:organizationId:spaceId`, absent ids empty. */
 export const ownerKey = (
   owner: Pick<OwnerRef, 'ownerModel'> & {
     [K in 'userId' | 'organizationId' | 'spaceId']?: string | null;
@@ -149,15 +149,15 @@ const signetTerms = {
   expiresAt: z.iso.datetime().nullable(),
   maxRequests: z.number().int().min(1).max(100000).nullable(),
 };
-/** An installation kind identifier known to Kingdom (provider-defined, e.g. lowercase slug). */
+/** An installation kind identifier known to the authorizing server (provider-defined, e.g. lowercase slug). */
 export const installationKindSchema = z.string().regex(/^[a-z][a-z0-9-]{0,79}$/);
 export type InstallationKind = z.infer<typeof installationKindSchema>;
 /**
- * What a party asks for: resources by id, or by kind on the integration each names (review R8). A
+ * What a party asks for: resources by id, or by kind on the integration each names. A
  * Signet has no integration of its own; its resources may sit on several. A request names the one
  * owner it asks, with exactly the ids its model is keyed by. A person may be asked for a Signet over
  * resources across the tenants they reach; any other owner, over its own. With no owner named,
- * Kingdom asks the one owner every resource shares.
+ * the authorizing server asks the one owner every resource shares.
  */
 export const signetProposalSchema = z.strictObject({
   ...signetTerms,
@@ -204,7 +204,7 @@ export type RegistrationRequest = z.input<typeof registrationRequestSchema>;
 export type SignetRequest = z.infer<typeof signetRequestSchema>;
 export type SignetRequestResponse = z.infer<typeof signetRequestResponseSchema>;
 
-/** Register an Installation's key with Kingdom; `sourceId` is carried when the kind requires one. */
+/** Register an Installation's key with the authorizing server; `sourceId` is carried when the kind requires one. */
 export const registerInstallationSchema = z.strictObject({
   kind: installationKindSchema,
   name: z.string().trim().min(1).max(120),
@@ -212,19 +212,19 @@ export const registerInstallationSchema = z.strictObject({
   publicKey: publicClientKeySchema,
 });
 /**
- * Kingdom's refusal when a key it retired (its Installation removed, or the key rotated away)
+ * The authorizing server's refusal when a key it retired (its Installation removed, or the key rotated away)
  * registers again. The client answers it with a new key.
  */
 export const retiredKeyMessage = 'This key was retired; use a new key';
 export const registerInstallationResponseSchema = z.object({ installationId: z.uuid() });
 export const requestRegistrationSchema = z.strictObject({ terms: registrationRequestSchema });
-/** A link into Kingdom's web app that callers open, so http(s) only. */
-const kingdomLinkSchema = z.url({ protocol: /^https?$/ });
+/** A link into the authorizing server's web app that callers open, so http(s) only. */
+const webLinkSchema = z.url({ protocol: /^https?$/ });
 export const requestRegistrationResponseSchema = z.object({
   reviewCode: z.string(),
   expiresAt: z.iso.datetime(),
-  /** Where a person reviews the registration in Kingdom's web app. */
-  reviewUrl: kingdomLinkSchema,
+  /** Where a person reviews the registration in the authorizing server's web app. */
+  reviewUrl: webLinkSchema,
 });
 const inquiryStatusSchema = z.enum([
   'draft',
@@ -246,13 +246,13 @@ export const installationInquirySchema = z.object({
   /** The Signet the inquiry minted, or for a `changeEntitlements` ask the Signet it changes. */
   signetId: z.uuid().nullable(),
   deliverBefore: z.iso.datetime().nullable(),
-  /** Where a person reviews it in Kingdom's web app, while it awaits review. */
-  reviewUrl: kingdomLinkSchema.nullable().optional(),
+  /** Where a person reviews it in the authorizing server's web app, while it awaits review. */
+  reviewUrl: webLinkSchema.nullable().optional(),
 });
 /**
- * An Installation asks to change what a Signet it holds carries, as Kingdom's one
+ * An Installation asks to change what a Signet it holds carries, as one
  * `changeEntitlements` inquiry addressed to that Signet: resources to add, by id or by kind as a
- * registration asks (Kingdom resolves them to entitlements before it stores the ask), and held rows
+ * registration asks (the authorizing server resolves them to entitlements before it stores the ask), and held rows
  * to remove by their own id (`signetGrantSchema`'s `id`). Whoever can manage the Signet answers with
  * a whole copy, narrower or wider than asked, applied as a new revision of the same Signet. One ask
  * is open per Signet: to ask for something else, cancel the open one (`cancelInstallationInquiry`).
@@ -271,21 +271,21 @@ export const entitlementChangeResponseSchema = z.object({
   inquiryId: z.uuid(),
   status: inquiryStatusSchema,
   expiresAt: z.iso.datetime().nullable(),
-  reviewUrl: kingdomLinkSchema,
+  reviewUrl: webLinkSchema,
 });
 export type EntitlementChangeRequest = z.input<typeof entitlementChangeRequestSchema>;
 export type EntitlementChangeResponse = z.infer<typeof entitlementChangeResponseSchema>;
 /**
- * Who a requester is to the integration's owner (Aron, 2026-11-14: "just in-org and outside-org,
- * but something naive"): `inOrg` when they share an organization with the owner, else `outside`.
- * Kingdom decides it, since only Kingdom knows memberships; a host picks what a member starts with by it.
+ * Who a requester is to the integration's owner: `inOrg` when they share an organization with the
+ * owner, else `outside`. The authorizing server decides it, since only the server knows memberships;
+ * a host picks what a member starts with by it.
  */
 export const requestAudienceSchema = z.enum(['inOrg', 'outside']);
 export type RequestAudience = z.infer<typeof requestAudienceSchema>;
 /**
  * Who a Signet's recipient is to the integration's owner. `owner`: the recipient, a person or an
  * integration, may manage the hosting integration, so it is the owner's own client rather than an
- * outside member. Kingdom decides it by its permission check; a Signet hosted on integrations of
+ * outside member. The authorizing server decides it by its permission check; a Signet hosted on integrations of
  * several owners reads as the least of them.
  */
 export const recipientAudienceSchema = z.enum(['owner', ...requestAudienceSchema.options]);
@@ -293,7 +293,7 @@ export type RecipientAudience = z.infer<typeof recipientAudienceSchema>;
 
 /**
  * A pending `signetRequest` that asks for a resource on one of the Installation's integrations.
- * The owner reviews it in Kingdom at `reviewUrl`.
+ * The owner reviews it in the authorizing server's web app at `reviewUrl`.
  */
 export const hostedSignetRequestSchema = z.object({
   id: z.uuid(),
@@ -312,7 +312,7 @@ export const hostedSignetRequestSchema = z.object({
    * resource id, so the host can identify which resource is being asked for.
    */
   resourceHandles: z.record(z.uuid(), z.string()),
-  reviewUrl: kingdomLinkSchema,
+  reviewUrl: webLinkSchema,
 });
 export type HostedSignetRequest = z.infer<typeof hostedSignetRequestSchema>;
 export const installationInquiriesResponseSchema = z.object({
@@ -325,7 +325,7 @@ export const inquiryReferenceSchema = z.strictObject({ inquiryId: z.uuid() });
 
 const grantsSchema = z.array(signetGrantSchema);
 
-/** Who a Signet is issued to. Recipients run broad (2026-10-18); Kingdom widens issuing in K0. */
+/** Who a Signet is issued to. */
 export const signetRecipientModelSchema = z.enum([
   'User',
   'OrganizationUser',
@@ -345,14 +345,14 @@ export const installationSignetSchema = z.object({
    * may access.
    */
   resources: grantsSchema,
-  /** The event channels it holds; absent from a Kingdom that predates integration events. */
+  /** The event channels it holds; absent from a server that predates integration events. */
   eventChannels: eventChannelMapSchema.optional(),
 });
 /**
  * A Signet that reaches a resource on one of the Installation's integrations. `resources` lists
  * only the rows on the Installation's integrations, each naming which. For display and for
- * cancelling a holder's queued work once it is gone, never as an admission gate: Kingdom admits
- * every call.
+ * cancelling a holder's queued work once it is gone, never as an admission gate: the authorizing
+ * server admits every call.
  */
 export const hostedSignetSchema = z.object({
   signetId: z.uuid(),
@@ -415,7 +415,7 @@ export const signetDescriptionSchema = z.object({
       resources: z.array(signetDescriptionResourceSchema),
     }),
   ),
-  /** The event channels it holds; absent from a Kingdom that predates integration events. */
+  /** The event channels it holds; absent from a server that predates integration events. */
   eventChannels: eventChannelMapSchema.optional(),
 });
 export type SignetDescription = z.infer<typeof signetDescriptionSchema>;
@@ -427,7 +427,7 @@ const holderPersonSchema = z.object({
 });
 /**
  * `access/describe`'s `holder` for an Integration-held Signet (an Installation):
- * the integration, its owner, who issued the Signet, and where to manage it in Kingdom.
+ * the integration, its owner, who issued the Signet, and where to manage it in the web app.
  */
 export const signetHolderSchema = z.object({
   integration: z.object({ id: z.uuid(), name: z.string(), provider: z.string().nullable() }),
@@ -439,14 +439,14 @@ export const signetHolderSchema = z.object({
     user: holderPersonSchema.nullable(),
   }),
   issuedBy: holderPersonSchema.nullable(),
-  webUrl: kingdomLinkSchema,
-  manageUrl: kingdomLinkSchema,
+  webUrl: webLinkSchema,
+  manageUrl: webLinkSchema,
 });
 export type SignetHolder = z.infer<typeof signetHolderSchema>;
 
 /**
  * Common envelope fields every `access/execute` call carries; operation-specific fields pass
- * through here and are validated strictly by each provider's operation schema in Kingdom.
+ * through here and are validated strictly by each provider's operation schema on the server.
  */
 export const accessInputSchema = z
   .object({
@@ -469,20 +469,20 @@ export type AccessRequestInput = z.input<typeof accessRequestSchema>;
 export const accessResultSchema = z.object({ executionId: z.uuid(), result: z.unknown() });
 
 /**
- * Viewer frames: Kingdom forwards a browser's requests for an Installation's own web viewer over the
- * Installation socket, and the Installation answers them. Kingdom has already admitted the browser
- * (whoever may manage the integration); the frames carry HTTP as it is and nothing of Kingdom's.
+ * Viewer frames: the authorizing server forwards a browser's requests for an Installation's own web viewer over the
+ * Installation socket, and the Installation answers them. The server has already admitted the browser
+ * (whoever may manage the integration); the frames carry HTTP as it is and nothing of the server's.
  * A body travels after its head in `…body` frames of at most `viewerBodyChunkBytes`, the last one
  * marked, so a large or streamed body never holds the socket's other frames behind one message.
  *
  * Headers are one value per name. The host sends its response's headers as they are, less
- * `set-cookie` (the viewer sets no cookie through Kingdom); Kingdom chooses which reach the browser
+ * `set-cookie` (the viewer sets no cookie through the server); the server chooses which reach the browser
  * and sets the transfer headers itself (`content-length`, `transfer-encoding`, `connection`).
- * Kingdom holds a browser's socket messages until `viewer.socket.opened`. A host that serves no
- * viewer ignores these frames, so Kingdom sends them only after `viewer.serving` said true.
+ * The server holds a browser's socket messages until `viewer.socket.opened`. A host that serves no
+ * viewer ignores these frames, so the server sends them only after `viewer.serving` said true.
  */
 export const viewerBodyChunkBytes = 192 * 1024;
-/** The largest request body Kingdom forwards; past it the browser is answered 413. */
+/** The largest request body the server forwards; past it the browser is answered 413. */
 export const viewerMaxRequestBodyBytes = 8 * 1024 * 1024;
 /** The longest text message of the viewer's own socket, either way. */
 export const viewerMaxSocketMessageChars = 1024 * 1024;
@@ -519,7 +519,7 @@ const viewerSocketMessageShape = {
   data: z.string().max(viewerMaxSocketMessageChars),
 };
 
-/** Kingdom → host: the head of one browser request. `origin` is the address the browser used. */
+/** Server → host: the head of one browser request. `origin` is the address the browser used. */
 export const viewerRequestFrameSchema = z
   .strictObject({
     type: z.literal('viewer.request'),
@@ -537,12 +537,12 @@ export const viewerRequestBodyFrameSchema = z.strictObject({
   type: z.literal('viewer.request.body'),
   ...viewerBodyShape,
 });
-/** Kingdom → host: the browser gave up on a request; the host stops answering it. */
+/** Server → host: the browser gave up on a request; the host stops answering it. */
 export const viewerRequestCancelFrameSchema = z.strictObject({
   type: z.literal('viewer.request.cancel'),
   requestId: z.uuid(),
 });
-/** Kingdom → host: the browser opened the viewer's own WebSocket. */
+/** Server → host: the browser opened the viewer's own WebSocket. */
 export const viewerSocketOpenFrameSchema = z.strictObject({
   type: z.literal('viewer.socket.open'),
   socketId: z.uuid(),
@@ -559,7 +559,7 @@ export const viewerSocketCloseToHostFrameSchema = z.strictObject({
   type: z.literal('viewer.socket.close'),
   ...viewerSocketCloseShape,
 });
-/** Every viewer frame Kingdom sends a host. */
+/** Every viewer frame the server sends a host. */
 export const viewerHostFrameSchema = z.discriminatedUnion('type', [
   viewerRequestFrameSchema,
   viewerRequestBodyFrameSchema,
@@ -570,7 +570,7 @@ export const viewerHostFrameSchema = z.discriminatedUnion('type', [
 ]);
 export type ViewerHostFrame = z.infer<typeof viewerHostFrameSchema>;
 
-/** Host → Kingdom: the head of the answer to one `viewer.request`. */
+/** Host → server: the head of the answer to one `viewer.request`. */
 export const viewerResponseFrameSchema = z.strictObject({
   action: z.literal('viewer.response'),
   requestId: z.uuid(),
@@ -583,48 +583,48 @@ export type ViewerResponseFrame = z.infer<typeof viewerResponseFrameSchema>;
 export const viewerResponseBodyFrameSchema = z.strictObject({
   action: z.literal('viewer.response.body'),
   ...viewerBodyShape,
-  /** On the last frame: the body stopped before its end, so Kingdom breaks the browser's response off. */
+  /** On the last frame: the body stopped before its end, so the server breaks the browser's response off. */
   cutShort: z.literal(true).optional(),
 });
-/** Host → Kingdom: the viewer accepted the socket; messages may flow. A refusal is a close. */
+/** Host → server: the viewer accepted the socket; messages may flow. A refusal is a close. */
 export const viewerSocketOpenedFrameSchema = z.strictObject({
   action: z.literal('viewer.socket.opened'),
   socketId: z.uuid(),
 });
-export const viewerSocketMessageToKingdomFrameSchema = z.strictObject({
+export const viewerSocketMessageToServerFrameSchema = z.strictObject({
   action: z.literal('viewer.socket.message'),
   ...viewerSocketMessageShape,
 });
-export const viewerSocketCloseToKingdomFrameSchema = z.strictObject({
+export const viewerSocketCloseToServerFrameSchema = z.strictObject({
   action: z.literal('viewer.socket.close'),
   ...viewerSocketCloseShape,
 });
 /**
- * Host → Kingdom: whether this Installation answers viewer frames now. Sent on every connect and
- * when the owner changes it on the machine; Kingdom offers to open the viewer only while it is true.
+ * Host → server: whether this Installation answers viewer frames now. Sent on every connect and
+ * when the owner changes it on the machine; the server offers to open the viewer only while it is true.
  * False also ends every request and socket in flight: the host answers none of them further.
  */
 export const viewerServingFrameSchema = z.strictObject({
   action: z.literal('viewer.serving'),
   serving: z.boolean(),
 });
-/** Every viewer frame a host sends Kingdom. */
-export const viewerKingdomFrameSchema = z.discriminatedUnion('action', [
+/** Every viewer frame a host sends the server. */
+export const viewerServerFrameSchema = z.discriminatedUnion('action', [
   viewerResponseFrameSchema,
   viewerResponseBodyFrameSchema,
   viewerSocketOpenedFrameSchema,
-  viewerSocketMessageToKingdomFrameSchema,
-  viewerSocketCloseToKingdomFrameSchema,
+  viewerSocketMessageToServerFrameSchema,
+  viewerSocketCloseToServerFrameSchema,
   viewerServingFrameSchema,
 ]);
-export type ViewerKingdomFrame = z.infer<typeof viewerKingdomFrameSchema>;
+export type ViewerServerFrame = z.infer<typeof viewerServerFrameSchema>;
 
-/** What Kingdom pushes over the Installation socket, and what a poll of both reads assembles. */
+/** What the server pushes over the Installation socket, and what a poll of both reads assembles. */
 export const installationSnapshotSchema = installationInquiriesResponseSchema.extend(
   installationSignetsResponseSchema.shape,
 );
 
-/** An entry a reader dropped instead of failing the whole read, and why (review U1). */
+/** An entry a reader dropped instead of failing the whole read, and why. */
 export type DroppedEntry = { list: string; index: number; id: string | null; reason: string };
 export type InstallationSnapshot = z.infer<typeof installationSnapshotSchema> & {
   dropped: DroppedEntry[];
@@ -637,7 +637,7 @@ const entryId = (value: unknown) => {
   return typeof id === 'string' ? id.slice(0, 80) : null;
 };
 /**
- * Parse each entry on its own and drop the ones that don't parse. A Kingdom ahead of this package
+ * Parse each entry on its own and drop the ones that don't parse. A server ahead of this package
  * (a term it doesn't know, a new field shape) then costs only those entries: never the
  * Installation's other grants or its own held Signets. A missing list reads as empty, reported.
  */
@@ -813,8 +813,8 @@ export function parseSignetDescription(value: unknown): ParsedSignetDescription 
 export const installationSocketAction = 'installationSocket';
 
 /**
- * A Signet presenter's socket (design §5.6.1, review Round 4). Like the Installation socket: a DPoP
- * proof bound to `POST /api/v1/access/signetSocket`, on a single-use Kingdom nonce, with `ath` over
+ * A Signet presenter's socket. Like the Installation socket: a DPoP
+ * proof bound to `POST /api/v1/access/signetSocket`, on a single-use server nonce, with `ath` over
  * the access token. The socket then carries one actor, that Signet's presentation, until the token
  * expires; `renewPresentation` (a new token, a new proof) extends it.
  */
@@ -831,7 +831,7 @@ export const renewPresentationFrameSchema = z.strictObject({
   action: z.literal('renewPresentation'),
   ...presentation,
 });
-/** Kingdom's answer to either: the presentation the socket now carries, and until when. */
+/** The authorizing server's answer to either: the presentation the socket now carries, and until when. */
 export const signetPresentedFrameSchema = z.object({
   type: z.literal('signet'),
   signetId: z.uuid(),

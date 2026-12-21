@@ -2,8 +2,8 @@ import { z } from 'zod';
 
 /**
  * The refusals every relayed operation has, because the socket answers them itself: a request it
- * could not read (`invalid_request`) and an error inside the host, or no handler (`failed`). Kingdom
- * records both as `failed`.
+ * could not read (`invalid_request`) and an error inside the host, or no handler (`failed`). The
+ * server records both as `failed`.
  */
 export const relayedOperationCommonRefusals = ['invalid_request', 'failed'] as const;
 export type RelayedOperationCommonRefusal = (typeof relayedOperationCommonRefusals)[number];
@@ -42,7 +42,7 @@ export type OperationRequestFrame<O extends string, D extends RelayedOperationDe
   /** The `AccessExecution` id: one per admitted call, and the id the answer carries back. */
   requestId: string;
   signetId: string;
-  /** The Signet revision Kingdom admitted the call under. */
+  /** The Signet revision the authorizing server admitted the call under. */
   acceptedRevision: number;
   operation: O;
   input: RelayedOperationInput<D>;
@@ -69,9 +69,9 @@ export const operationOutcomeSchema = <R extends z.ZodType, C extends z.ZodType<
   ]);
 
 /**
- * Kingdom → host over the Installation socket: one admitted call of a relayed operation, keyed by
- * `type` as every Kingdom → host frame is. Flat: the common fields, the operation's context fields,
- * the operation and its input. The host trusts it (Kingdom's admission is the membership check) and
+ * Server → host over the Installation socket: one admitted call of a relayed operation, keyed by
+ * `type` as every server → host frame is. Flat: the common fields, the operation's context fields,
+ * the operation and its input. The host trusts it (the server's admission is the membership check) and
  * answers with `operation.response` carrying the same `requestId`.
  */
 export const operationRequestFrameSchema = <O extends string, D extends RelayedOperationDefinition>(
@@ -89,7 +89,7 @@ export const operationRequestFrameSchema = <O extends string, D extends RelayedO
   }) as unknown as z.ZodType<OperationRequestFrame<O, D>>;
 
 /**
- * Host → Kingdom: the answer to one `operation.request`, keyed by `action` as every host → Kingdom
+ * Host → server: the answer to one `operation.request`, keyed by `action` as every host → server
  * frame is, read by the operation that was asked.
  */
 export const operationResponseFrameSchema = <D extends RelayedOperationDefinition>(
@@ -101,7 +101,7 @@ export const operationResponseFrameSchema = <D extends RelayedOperationDefinitio
     outcome: operationOutcomeSchema(definition.result, definition.refusals),
   }) as unknown as z.ZodType<OperationResponseFrame<D>>;
 
-/** The response envelope before Kingdom knows which request it answers. */
+/** The response envelope before the server knows which request it answers. */
 export const operationResponseEnvelopeSchema = z.strictObject({
   action: z.literal('operation.response'),
   requestId: z.uuid(),
@@ -120,7 +120,7 @@ export const relayedOperationRefusal = <C extends string>(refusal: C, message?: 
 });
 
 /**
- * The host's handler for one relayed operation, typed by what Kingdom relays and what it reads back.
+ * The host's handler for one relayed operation, typed by what the server relays and what it reads back.
  * A handler that throws, or answers with something the contract doesn't allow, is answered `failed`.
  */
 export type RelayedOperationHandler<O extends string, D extends RelayedOperationDefinition> = (
