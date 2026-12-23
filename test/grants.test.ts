@@ -1,6 +1,7 @@
 import { describe, expect, it, test } from 'bun:test';
 import {
   type Condition,
+  check,
   lensVisit,
   type ModelNarrowing,
   projectLens,
@@ -703,6 +704,18 @@ describe('a where is a bounded, positive json-rules condition', () => {
     expect(asks({ any: [true, rule] })).toBe(false);
     expect(asks({ all: [rule, { any: [false] }] })).toBe(false);
     expect(asks({ all: [rule, { any: [rule] }] })).toBe(true);
+  });
+
+  it('accepts a literal exclusion only beside an exists on the same field, so a missing one fails', () => {
+    const exists = { field: 'branch', operator: 'exists' };
+    const notMain = { field: 'branch', operator: 'notEquals', value: 'main' };
+    const where = { all: [exists, notMain] };
+    expect(asks(where)).toBe(true);
+    expect(check(where as Condition, { branch: 'feature' })).toBe(true);
+    for (const call of [{}, { branch: null }, { branch: 'main' }])
+      expect(check(where as Condition, call)).not.toBe(true);
+    expect(asks({ all: [notMain] })).toBe(false);
+    expect(asks({ all: [{ field: 'path', operator: 'exists' }, notMain] })).toBe(false);
   });
 
   it('accepts a positive condition, nested ones included', () => {

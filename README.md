@@ -15,7 +15,7 @@ A Signet is a revocable grant of authority issued by an owner to a holder (a per
 | Layer | What it enforces |
 | --- | --- |
 | Operations | Which dotted catalog leaves (`commits.read`, `commits.*`, or `full`) a grant allows, with monotonic subset checks down delegation chains. |
-| Input admission (`where`) | Positive `@inixiative/json-rules` predicates checked on call inputs before execution. Negated operators and empty groups are refused. |
+| Input admission (`where`) | Positive `@inixiative/json-rules` predicates checked on call inputs before execution. Empty groups are refused, and so are negated operators, except a `notEquals` or `notIn` of literal values [guarded by an `exists`](docs/GRANTS.md). |
 | Outgoing data lens | Filters returned rows and hides fields; each delegation can only narrow further. |
 | Presentation and transport | Per-request ES256 DPoP proofs (RFC 9449), private `0600`/`0700` credential files, outbound WebSocket operation relay, paced event/data streams, and viewer forwarding. |
 
@@ -29,7 +29,7 @@ bun add @inixiative/signet @inixiative/json-rules zod
 npm install @inixiative/signet @inixiative/json-rules zod
 ```
 
-- **Peer dependencies:** `@inixiative/json-rules` (`^4.2.0`) and `zod` (`^4.3.6`).
+- **Peer dependencies:** `@inixiative/json-rules` (`^4.15.2`) and `zod` (`^4.3.6`).
 - **Direct dependencies (installed automatically):** `@inixiative/field-map` (`^0.2.0`) and `jose` (`^6.2.3`).
 - **Runtime and subpath exports:** ships TypeScript source (`src/index.ts`) targeting Bun (`>=1.4.4`). Import `@inixiative/signet` for the full surface, `@inixiative/signet/contracts` for wire schemas, grants, operations, lenses, events, and relay frames (no filesystem or crypto client code), or `@inixiative/signet/proof` for DPoP signing, verification, and RFC 7638 thumbprints alone.
 
@@ -93,12 +93,19 @@ grantWhereSchema.safeParse({
   field: 'branch',
   operator: Operator.notEquals,
   value: 'main',
-}).success; // false: negated operators are refused on incoming where
+}).success; // false: it would hold on a call that names no branch
+
+grantWhereSchema.safeParse({
+  all: [
+    { field: 'branch', operator: Operator.exists },
+    { field: 'branch', operator: Operator.notEquals, value: 'main' },
+  ],
+}).success; // true: the exists fails first on a missing branch
 
 grantWhereSchema.safeParse({ all: [] }).success; // false: vacuous groups are refused
 ```
 
-- **Positive predicates only:** `grantWhereSchema` calls `@inixiative/json-rules` `validateRule(where, { positive: true })`, rejecting negated operators (`notEquals`, `notIn`, `notExists`, `isEmpty`) so missing input fields fail closed.
+- **Positive predicates only:** `grantWhereSchema` calls `@inixiative/json-rules` `validateRule(where, { positive: 'guardedExclusions' })`, so missing input fields fail closed. A literal `notEquals` or `notIn` needs a plain `exists` on the same field beside it in the outer `all`; every other negated operator, `notExists` and `isEmpty` included, is refused.
 - **No vacuous groups or oversized requests:** empty `all`/`any` arrays and bare `true`/`false` literals are refused at any depth, and requested `where` JSON is capped at `grantWhereLimit` (16,000 characters). Stored rows read back through `storedWhereSchema` without dropping a holder's grant if a chained `where` grows past the request cap.
 
 ### Outgoing data shaping: `composeGrantLensChain` and `projectOperationRows`

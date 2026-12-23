@@ -97,10 +97,10 @@ This package refuses a `where` that is:
 
 - empty or malformed;
 - an `all` or `any` that is empty or lists a bare `true` or `false`, at any depth;
-- not positive (`validateRule(where, { positive: true })`): no negated operator, since a `where` decides permission;
+- not positive (`validateRule(where, { positive: 'guardedExclusions' })`), since a `where` decides permission. A negated operator is refused, except a literal `notEquals` or `notIn` with a plain `exists` on the same field beside it in the outer `all`: a call that leaves the field out fails the `exists`;
 - longer than `grantWhereLimit` (16,000) characters as JSON.
 
-`equals null` is `@inixiative/json-rules`'s "no value" form and is accepted: it admits a call that leaves the field out.
+`equals null` is `@inixiative/json-rules`'s "no value" form and is refused: it would admit every call that leaves the field out.
 
 A grant view carries the row's `where` whole (`storedWhereSchema`), whatever its size, so a holder never loses its own row over it. Checking it is the authorizing server's job at admission; a holder never gates on it.
 
