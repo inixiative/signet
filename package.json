@@ -1,6 +1,6 @@
 {
   "name": "@inixiative/signet",
-  "version": "0.38.0",
+  "version": "0.38.1",
   "description": "TypeScript Signet protocol: operation picks, composable grant lenses, DPoP proofs, device pairing, relayed operations, streams, and a renewing client.",
   "type": "module",
   "main": "src/index.ts",

@@ -291,7 +291,7 @@ For one Triage Bot call to `commits.read`, four packages split the work in order
 
 ## Footprint
 
-**`v0.38.0`:** 5,201 lines (194 KB) of production TypeScript across 19 files in `src/`; 6,705 lines (241 KB) across 24 files in `test/` (21 test files, 212 tests, 894 assertions); 201 runtime exports plus 103 type exports (304 total; `@inixiative/signet/contracts` exports 144 runtime of 215 total; `@inixiative/signet/proof` exports 5).
+**`v0.38.1`:** 5,201 lines (194 KB) of production TypeScript across 19 files in `src/`; 6,705 lines (241 KB) across 24 files in `test/` (21 test files, 212 tests, 894 assertions); 201 runtime exports plus 103 type exports (304 total; `@inixiative/signet/contracts` exports 144 runtime of 215 total; `@inixiative/signet/proof` exports 5).
 
 ## Documentation
 

@@ -2,6 +2,10 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.38.1 — Package upgrades
+
+No API or wire changes. `jose` moves to ^6.3.1.
+
 ## 0.38.0 — Issuer-agnostic cleanup
 
 Breaking. Removes the remaining Kingdom-specific identifiers, error strings, and comments from `src/`. Wire formats, `/api/v1/access/*` paths, `ownerModelSchema`, `projectId`, and `renewalCredentialPattern` (`signet_renew_`) are unchanged.
