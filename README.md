@@ -29,7 +29,7 @@ bun add @inixiative/signet @inixiative/json-rules zod
 npm install @inixiative/signet @inixiative/json-rules zod
 ```
 
-- **Peer dependencies:** `@inixiative/json-rules` (`^4.15.2`) and `zod` (`^4.3.6`).
+- **Peer dependencies:** `@inixiative/json-rules` (`^4.15.3`) and `zod` (`^4.3.6`).
 - **Direct dependencies (installed automatically):** `@inixiative/field-map` (`^0.2.0`) and `jose` (`^6.2.3`).
 - **Runtime and subpath exports:** ships TypeScript source (`src/index.ts`) targeting Bun (`>=1.4.4`). Import `@inixiative/signet` for the full surface, `@inixiative/signet/contracts` for wire schemas, grants, operations, lenses, events, and relay frames (no filesystem or crypto client code), or `@inixiative/signet/proof` for DPoP signing, verification, and RFC 7638 thumbprints alone.
 

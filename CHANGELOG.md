@@ -5,7 +5,8 @@ audience, #35).
 ## 0.38.2 — a `where` may exclude values
 
 - **`grantWhereSchema` accepts a literal `notEquals` or `notIn` with a plain `exists` on the same field beside it in the outer `all`.** It is the check `@inixiative/permissions` applies to its rules, so both accept the same exclusions. A call that leaves the field out is still refused, and so is every other negated operator.
-- `@inixiative/json-rules` `^4.15.2` is the peer, for `positive: 'guardedExclusions'`.
+- **A `where` holding an `error` that is not text is refused.** `check()` returns `error` where a rule fails, so `error: true` made the `where` hold on every row.
+- `@inixiative/json-rules` `^4.15.3` is the peer.
 
 ## 0.38.1 — Package upgrades
 
