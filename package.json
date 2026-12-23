@@ -1,6 +1,6 @@
 {
   "name": "@inixiative/signet",
-  "version": "0.38.1",
+  "version": "0.38.2",
   "description": "TypeScript Signet protocol: operation picks, composable grant lenses, DPoP proofs, device pairing, relayed operations, streams, and a renewing client.",
   "type": "module",
   "main": "src/index.ts",
@@ -45,8 +45,8 @@
   "devDependencies": {
     "@asteasolutions/zod-to-openapi": "^9.3.0",
     "@biomejs/biome": "2.5.2",
-    "@inixiative/config": "^0.5.310",
-    "@inixiative/json-rules": "^4.15.1",
+    "@inixiative/config": "^0.5.312",
+    "@inixiative/json-rules": "^4.15.3",
     "@types/bun": "1.4.4",
     "lefthook": "2.1.9",
     "typescript": "6.0.3",
@@ -65,6 +65,6 @@
   },
   "peerDependencies": {
     "zod": "^4.3.6",
-    "@inixiative/json-rules": "^4.2.0"
+    "@inixiative/json-rules": "^4.15.3"
   }
 }

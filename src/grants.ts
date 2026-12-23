@@ -27,12 +27,12 @@ const hasVacuousGroup = (condition: unknown): boolean => {
 
 /**
  * A where as a party asks for it: a positive json-rules condition over the incoming call (its input
- * fields), what may go in. It only narrows: json-rules `validateRule(where, { positive: true })`
- * refuses a malformed condition and one that could hold on a missing value, and an `all` or `any`
- * that is empty or lists a bare `true` or `false` (it admits everything, or nothing) is refused at
- * any depth. Negated operators are
- * refused here and allowed in a lens, which decides no permission. The size cap is an ask's only: a
- * stored where grows as it is passed on (`storedWhereSchema`). The lens says what comes out.
+ * fields), what may go in. It only narrows: json-rules `validateRule` under `positive` refuses a
+ * malformed condition and one that could hold on a missing value, and an `all` or `any` that is
+ * empty or lists a bare `true` or `false` (it admits everything, or nothing) is refused at any
+ * depth. A negated operator passes only as a guarded exclusion, and is allowed in a lens,
+ * which decides no permission. The size cap is an ask's only: a stored where grows as it is passed
+ * on (`storedWhereSchema`). The lens says what comes out.
  */
 export const grantWhereSchema = z.record(z.string(), z.unknown()).superRefine((where, context) => {
   if (hasVacuousGroup(where))
@@ -47,7 +47,7 @@ export const grantWhereSchema = z.record(z.string(), z.unknown()).superRefine((w
     });
     return;
   }
-  for (const issue of validateRule(where, { positive: true }).errors)
+  for (const issue of validateRule(where, { positive: 'guardedExclusions' }).errors)
     context.addIssue({
       code: 'custom',
       message: `A where is a positive json-rules condition: ${issue.path} ${issue.message}`,
