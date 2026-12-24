@@ -308,6 +308,10 @@ For one Triage Bot call to `commits.read`, four packages split the work in order
 - [Integration events (`docs/EVENTS.md`)](./docs/EVENTS.md): live event channels, stream pacing, gap semantics, deduplication, and event lens fields.
 - [Verb catalog (`docs/VERBS.md`)](./docs/VERBS.md): every lens, relayed-operation, viewer, and bootstrap verb and internal invariant, enforced by `test/verbs.test.ts`.
 
+## Contributing
+
+Contributions are welcome. Read the [contributing guide](https://github.com/inixiative/.github/blob/main/CONTRIBUTING.md) before you open a pull request. Aron Greenspan and the inixiative project own all inixiative work, and merged contributions become theirs under the contributor agreement.
+
 ## License
 
 MIT
