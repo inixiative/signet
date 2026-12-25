@@ -245,7 +245,7 @@ test('InstallationSocket serves bound relayed operations and extensions', async 
 });
 
 describe('a call that outlives its connection', () => {
-  const askEcho = async () => {
+  const askEcho = async (Socket = WebSocket) => {
     const asked = Promise.withResolvers<void>();
     const worked = Promise.withResolvers<void>();
     socket = new InstallationSocket({
@@ -253,6 +253,7 @@ describe('a call that outlives its connection', () => {
       keyFile,
       onSnapshot: () => {},
       retryBaseMs: 50,
+      WebSocket: Socket,
       operations: makeRelayedOperations(catalog, {
         'demo.echo': async (frame) => {
           asked.resolve();
@@ -308,7 +309,26 @@ describe('a call that outlives its connection', () => {
     expect(frames).toEqual([answerTo(requestId)]);
   });
 
-  test('is answered only once the next one is signed in', async () => {
+  test('is kept for the one after, when sending it fails', async () => {
+    let failures = 0;
+    const { requestId, finishWork } = await askEcho(
+      class extends WebSocket {
+        override send(data: string) {
+          if (data.includes('operation.response') && failures++ === 0) throw Error('not sent');
+          super.send(data);
+        }
+      } as typeof WebSocket,
+    );
+    await loseConnection();
+    finishWork();
+    await waitFor(() => failures === 1);
+    expect(frames).toEqual([]);
+    await loseConnection();
+    await waitFor(() => frames.length === 1);
+    expect(frames).toEqual([answerTo(requestId)]);
+  });
+
+  test('is not answered before the next one is signed in', async () => {
     const { requestId, finishWork } = await askEcho();
     let sentBeforeSignIn: number | undefined;
     whileSigningIn = async () => {
