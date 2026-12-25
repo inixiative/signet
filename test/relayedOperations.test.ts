@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +24,8 @@ let server: ReturnType<typeof Bun.serve>;
 let url: string;
 let keyFile: string;
 let socket: InstallationSocket | null = null;
+/** What happens while the server checks the host's proof, before it signs the host in. */
+let whileSigningIn = async () => {};
 
 const waitFor = async (predicate: () => boolean, timeoutMs = 3000) => {
   for (const start = Date.now(); !predicate(); await Bun.sleep(5))
@@ -71,9 +73,10 @@ beforeAll(async () => {
         kingdom = ws;
         ws.send(JSON.stringify({ type: 'connected', connectionId: uuid() }));
       },
-      message(ws, raw) {
+      async message(ws, raw) {
         const frame = JSON.parse(String(raw)) as Record<string, unknown>;
         if (frame.action === 'authenticateInstallation') {
+          await whileSigningIn();
           ws.send(JSON.stringify({ type: 'installation', installationId: uuid() }));
           return;
         }
@@ -92,6 +95,7 @@ afterEach(async () => {
   socket = null;
   await waitFor(() => kingdom === null);
   frames.length = 0;
+  whileSigningIn = async () => {};
 });
 
 afterAll(() => server.stop(true));
@@ -238,6 +242,123 @@ test('InstallationSocket serves bound relayed operations and extensions', async 
 
   socket.close();
   expect(disconnectedCount).toBe(1);
+});
+
+describe('a call that outlives its connection', () => {
+  const askEcho = async (Socket = WebSocket) => {
+    const asked = Promise.withResolvers<void>();
+    const worked = Promise.withResolvers<void>();
+    socket = new InstallationSocket({
+      url,
+      keyFile,
+      onSnapshot: () => {},
+      retryBaseMs: 50,
+      WebSocket: Socket,
+      operations: makeRelayedOperations(catalog, {
+        'demo.echo': async (frame) => {
+          asked.resolve();
+          await worked.promise;
+          return relayedOperationResult({ echoed: frame.input.text });
+        },
+      }),
+    });
+    socket.start();
+    await waitFor(() => socket?.connected === true);
+    const requestId = uuid();
+    kingdom?.send(
+      JSON.stringify({
+        type: 'operation.request',
+        requestId,
+        signetId: uuid(),
+        acceptedRevision: 1,
+        scope: 's1',
+        operation: 'demo.echo',
+        input: { text: 'hello' },
+      }),
+    );
+    await asked.promise;
+    return { requestId, finishWork: worked.resolve };
+  };
+  const answerTo = (requestId: string) => ({
+    action: 'operation.response',
+    requestId,
+    outcome: { ok: true, result: { echoed: 'hello' } },
+  });
+  const loseConnection = async () => {
+    kingdom?.close(1001, 'Server shutting down');
+    await waitFor(() => socket?.connected === false);
+  };
+
+  test('is answered on the next one, when it finishes after the reconnect', async () => {
+    const { requestId, finishWork } = await askEcho();
+    await loseConnection();
+    await waitFor(() => socket?.connected === true);
+    finishWork();
+    await waitFor(() => frames.length === 1);
+    expect(frames).toEqual([answerTo(requestId)]);
+  });
+
+  test('is answered on the next one, once, when it finishes in between', async () => {
+    const { requestId, finishWork } = await askEcho();
+    await loseConnection();
+    finishWork();
+    await waitFor(() => frames.length === 1);
+    expect(socket?.connected).toBe(true);
+    await loseConnection();
+    await waitFor(() => socket?.connected === true);
+    expect(frames).toEqual([answerTo(requestId)]);
+  });
+
+  test('is kept for the one after, when sending it fails', async () => {
+    let failures = 0;
+    const { requestId, finishWork } = await askEcho(
+      class extends WebSocket {
+        override send(data: string) {
+          if (data.includes('operation.response') && failures++ === 0) throw Error('not sent');
+          super.send(data);
+        }
+      } as typeof WebSocket,
+    );
+    await loseConnection();
+    finishWork();
+    await waitFor(() => failures === 1);
+    expect(frames).toEqual([]);
+    await loseConnection();
+    await waitFor(() => frames.length === 1);
+    expect(frames).toEqual([answerTo(requestId)]);
+  });
+
+  test('is not answered before the next one is signed in', async () => {
+    const { requestId, finishWork } = await askEcho();
+    let sentBeforeSignIn: number | undefined;
+    whileSigningIn = async () => {
+      finishWork();
+      await Bun.sleep(50);
+      sentBeforeSignIn = frames.length;
+    };
+    await loseConnection();
+    await waitFor(() => socket?.connected === true);
+    await waitFor(() => frames.length === 1);
+    expect(sentBeforeSignIn).toBe(0);
+    expect(frames).toEqual([answerTo(requestId)]);
+  });
+
+  test.each([
+    'before',
+    'after',
+  ])('is not answered when it finishes %s the host closes', async (when) => {
+    const { finishWork } = await askEcho();
+    await loseConnection();
+    if (when === 'before') finishWork();
+    await Bun.sleep(0);
+    socket?.close();
+    finishWork();
+    await Bun.sleep(0);
+    socket?.start();
+    await waitFor(() => socket?.connected === true);
+    await Bun.sleep(50);
+    expect(frames).toEqual([]);
+  });
 });
 
 test('InstallationSocket throws when options.operations and an extension register the same operation', () => {

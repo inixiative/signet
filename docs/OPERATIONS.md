@@ -18,6 +18,8 @@ sequenceDiagram
   S-->>H: result
 ```
 
+The answer carries the request's id, so it isn't tied to the connection that asked. When that connection is lost while the host works (the server restarts, for example), `InstallationSocket` sends the answer on the next one. A server with several instances must accept an answer on any of them.
+
 Generic primitives in `src/relayedOperations.ts`:
 
 | Name | Holds |

@@ -106,6 +106,8 @@ export class InstallationSocket {
   private authenticated = false;
   private polling = false;
   private pollGeneration = 0;
+  /** Answers that were ready while no connection could carry them; the next one does. */
+  private unsentAnswers: Record<string, unknown>[] = [];
   private readonly operations: BoundRelayedOperations;
   private readonly extensions: InstallationSocketExtension[];
   private readonly streams: HolderStreams;
@@ -190,6 +192,7 @@ export class InstallationSocket {
     this.socket?.close(1000, 'closed');
     this.socket = null;
     this.authenticated = false;
+    this.unsentAnswers = [];
     for (const extension of this.extensions) extension.onDisconnected?.();
     this.streams.down();
     this.viewer?.down();
@@ -274,6 +277,7 @@ export class InstallationSocket {
             () => this.checkLiveness(socket, livenessMs),
             livenessMs,
           );
+          for (const answer of this.unsentAnswers.splice(0)) this.answer(answer);
           for (const extension of this.extensions)
             extension.onAuthenticated?.(this.extensionContext);
           this.viewer?.announce();
@@ -297,7 +301,7 @@ export class InstallationSocket {
           return;
         case 'operation.request':
           // Only an authenticated Installation socket carries relayed calls.
-          if (this.authenticated) await this.operationRequest(socket, frame);
+          if (this.authenticated) await this.operationRequest(frame);
           return;
         case 'viewer.request':
         case 'viewer.request.body':
@@ -320,22 +324,22 @@ export class InstallationSocket {
     }
   }
 
-  private async operationRequest(socket: WebSocket, raw: Record<string, unknown>) {
+  private async operationRequest(raw: Record<string, unknown>) {
     const requestId = z.uuid().safeParse(raw.requestId);
     if (!requestId.success) return this.options.onError?.(requestId.error);
     const operation = typeof raw.operation === 'string' ? raw.operation : null;
     const bound = operation ? this.operations[operation] : undefined;
     if (!operation || !bound) {
       this.options.onError?.(Error(`Unknown relayed operation: ${String(raw.operation)}`));
-      return this.refuse(socket, requestId.data, 'invalid_request');
+      return this.refuse(requestId.data, 'invalid_request');
     }
     const frame = bound.requestSchema.safeParse(raw);
     if (!frame.success) {
       this.options.onError?.(frame.error);
-      return this.refuse(socket, requestId.data, 'invalid_request');
+      return this.refuse(requestId.data, 'invalid_request');
     }
     if (!bound.handle)
-      return this.refuse(socket, requestId.data, 'failed', `This host serves no ${operation}`);
+      return this.refuse(requestId.data, 'failed', `This host serves no ${operation}`);
     let responded = false;
     const respond: RelayedOperationResponder = (outcome) => {
       responded = true;
@@ -346,31 +350,37 @@ export class InstallationSocket {
       });
       if (!response.success) {
         this.options.onError?.(response.error);
-        this.refuse(socket, requestId.data, 'failed');
+        this.refuse(requestId.data, 'failed');
         return false;
       }
-      return this.sendOn(socket, response.data as Record<string, unknown>);
+      return this.answer(response.data as Record<string, unknown>);
     };
     try {
       await bound.handle(frame.data, respond);
-      if (!responded) this.refuse(socket, requestId.data, 'failed');
+      if (!responded) this.refuse(requestId.data, 'failed');
     } catch (error) {
       this.options.onError?.(error);
-      if (!responded) this.refuse(socket, requestId.data, 'failed');
+      if (!responded) this.refuse(requestId.data, 'failed');
     }
   }
 
-  private refuse(
-    socket: WebSocket,
-    requestId: string,
-    refusal: RelayedOperationCommonRefusal,
-    message?: string,
-  ) {
-    this.sendOn(socket, {
+  private refuse(requestId: string, refusal: RelayedOperationCommonRefusal, message?: string) {
+    this.answer({
       action: 'operation.response',
       requestId,
       outcome: relayedOperationRefusal(refusal, message),
     });
+  }
+
+  /**
+   * The server knows an answer by its `requestId`, not by the connection that asked. So a call that
+   * outlives its connection is answered on the next one.
+   */
+  private answer(frame: Record<string, unknown>) {
+    if (this.stopped) return false;
+    if (this.authenticated && this.send(frame)) return true;
+    this.unsentAnswers.push(frame);
+    return true;
   }
 
   private send(frame: Record<string, unknown>) {

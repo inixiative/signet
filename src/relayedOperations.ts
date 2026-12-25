@@ -131,7 +131,10 @@ export type RelayedOperationHandlers<Catalog extends RelayedOperationCatalog> = 
   [O in keyof Catalog & string]: RelayedOperationHandler<O, Catalog[O]>;
 }>;
 
-/** Sends the validated `operation.response` frame for the current request; false if invalid or dropped. */
+/**
+ * Sends the validated `operation.response` frame for the current request, on the next connection when
+ * the one that asked is gone; false if invalid or dropped.
+ */
 export type RelayedOperationResponder = (
   outcome: { ok: true; result: unknown } | { ok: false; refusal: string; message?: string },
 ) => boolean;
