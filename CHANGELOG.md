@@ -2,6 +2,10 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.38.3: an answer outlives its connection
+
+- **`InstallationSocket` answers a relayed operation on the connection it has when the answer is ready, or on the next one if it has none.** Before, only the connection that asked could carry the answer. If the server restarted while a host was working, the answer was dropped and the caller waited for its timeout.
+
 ## 0.38.2 — a `where` may exclude values
 
 - **`grantWhereSchema` accepts a literal `notEquals` or `notIn` with a plain `exists` on the same field beside it in the outer `all`.** It is the check `@inixiative/permissions` applies to its rules, so both accept the same exclusions. A call that leaves the field out is still refused, and so is every other negated operator.
