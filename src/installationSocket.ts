@@ -107,7 +107,7 @@ export class InstallationSocket {
   private polling = false;
   private pollGeneration = 0;
   /** Answers that were ready while no connection could carry them; the next one does. */
-  private heldAnswers: Record<string, unknown>[] = [];
+  private unsentAnswers: Record<string, unknown>[] = [];
   private readonly operations: BoundRelayedOperations;
   private readonly extensions: InstallationSocketExtension[];
   private readonly streams: HolderStreams;
@@ -192,7 +192,7 @@ export class InstallationSocket {
     this.socket?.close(1000, 'closed');
     this.socket = null;
     this.authenticated = false;
-    this.heldAnswers = [];
+    this.unsentAnswers = [];
     for (const extension of this.extensions) extension.onDisconnected?.();
     this.streams.down();
     this.viewer?.down();
@@ -277,7 +277,7 @@ export class InstallationSocket {
             () => this.checkLiveness(socket, livenessMs),
             livenessMs,
           );
-          for (const answer of this.heldAnswers.splice(0)) this.sendOn(socket, answer);
+          for (const answer of this.unsentAnswers.splice(0)) this.answer(answer);
           for (const extension of this.extensions)
             extension.onAuthenticated?.(this.extensionContext);
           this.viewer?.announce();
@@ -379,7 +379,7 @@ export class InstallationSocket {
   private answer(frame: Record<string, unknown>) {
     if (this.stopped) return false;
     if (this.authenticated && this.send(frame)) return true;
-    this.heldAnswers.push(frame);
+    this.unsentAnswers.push(frame);
     return true;
   }
 

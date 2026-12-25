@@ -24,6 +24,8 @@ let server: ReturnType<typeof Bun.serve>;
 let url: string;
 let keyFile: string;
 let socket: InstallationSocket | null = null;
+/** What happens while the server checks the host's proof, before it signs the host in. */
+let whileSigningIn = async () => {};
 
 const waitFor = async (predicate: () => boolean, timeoutMs = 3000) => {
   for (const start = Date.now(); !predicate(); await Bun.sleep(5))
@@ -71,9 +73,10 @@ beforeAll(async () => {
         kingdom = ws;
         ws.send(JSON.stringify({ type: 'connected', connectionId: uuid() }));
       },
-      message(ws, raw) {
+      async message(ws, raw) {
         const frame = JSON.parse(String(raw)) as Record<string, unknown>;
         if (frame.action === 'authenticateInstallation') {
+          await whileSigningIn();
           ws.send(JSON.stringify({ type: 'installation', installationId: uuid() }));
           return;
         }
@@ -92,6 +95,7 @@ afterEach(async () => {
   socket = null;
   await waitFor(() => kingdom === null);
   frames.length = 0;
+  whileSigningIn = async () => {};
 });
 
 afterAll(() => server.stop(true));
@@ -304,12 +308,32 @@ describe('a call that outlives its connection', () => {
     expect(frames).toEqual([answerTo(requestId)]);
   });
 
-  test('is not answered once the host closes for good', async () => {
+  test('is answered only once the next one is signed in', async () => {
+    const { requestId, finishWork } = await askEcho();
+    let sentBeforeSignIn: number | undefined;
+    whileSigningIn = async () => {
+      finishWork();
+      await Bun.sleep(50);
+      sentBeforeSignIn = frames.length;
+    };
+    await loseConnection();
+    await waitFor(() => socket?.connected === true);
+    await waitFor(() => frames.length === 1);
+    expect(sentBeforeSignIn).toBe(0);
+    expect(frames).toEqual([answerTo(requestId)]);
+  });
+
+  test.each([
+    'before',
+    'after',
+  ])('is not answered when it finishes %s the host closes', async (when) => {
     const { finishWork } = await askEcho();
     await loseConnection();
-    finishWork();
+    if (when === 'before') finishWork();
     await Bun.sleep(0);
     socket?.close();
+    finishWork();
+    await Bun.sleep(0);
     socket?.start();
     await waitFor(() => socket?.connected === true);
     await Bun.sleep(50);

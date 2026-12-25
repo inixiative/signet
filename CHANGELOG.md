@@ -2,7 +2,7 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
-## 0.38.3: an answer outlives its connection
+## 0.38.3 — An answer outlives its connection
 
 - **`InstallationSocket` answers a relayed operation on the connection it has when the answer is ready, or on the next one if it has none.** Before, only the connection that asked could carry the answer. If the server restarted while a host was working, the answer was dropped and the caller waited for its timeout.
 
