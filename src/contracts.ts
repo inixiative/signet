@@ -8,6 +8,7 @@ import {
 } from './grants';
 import { lensNarrowingSchema } from './lens';
 
+export * from './checkIn';
 export * from './events';
 export * from './grants';
 export * from './lens';
