@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CheckIn } from './checkIn';
 import {
   authorizingServerOrigin,
   installationInquiries,
@@ -53,6 +54,8 @@ export type InstallationSocketOptions = {
   onError?: (error: unknown) => void;
   /** Reported on every ping so the server can show how busy this installation is. */
   sessionCount?: () => number;
+  /** The latest check-in, repeated on every ping: its age tells a stuck service from a working one. */
+  checkIn?: () => CheckIn | undefined;
   /** Relayed operations this installation serves, bound with `makeRelayedOperations`. */
   operations?: BoundRelayedOperations;
   /** Optional host-side protocol extensions. */
@@ -413,7 +416,9 @@ export class InstallationSocket {
 
   private sendPing(socket: WebSocket) {
     if (socket !== this.socket || !this.authenticated) return;
-    if (!this.sendOn(socket, { action: 'ping', sessionCount: this.options.sessionCount?.() })) {
+    const { sessionCount, checkIn } = this.options;
+    const ping = { action: 'ping', sessionCount: sessionCount?.(), checkIn: checkIn?.() };
+    if (!this.sendOn(socket, ping)) {
       this.dropDeadSocket(socket);
       return;
     }

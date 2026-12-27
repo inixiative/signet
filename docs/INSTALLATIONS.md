@@ -48,7 +48,7 @@ It never deletes a file. A Signet missing from a snapshot (a paused integration)
 `InstallationSocket` is the authorizing server's live line to an installation. It:
 
 - proves the key and receives a snapshot of the installation's inquiries and Signets on connect and on every change (`onSnapshot`);
-- keeps the installation's integrations marked online, reporting `sessionCount` on each ping;
+- keeps the installation's integrations marked online, reporting `sessionCount` on each ping, and `checkIn` if the service gives one: what its work last did, and when. The ping itself is a timer and goes on when the work is stuck, so only the check-in's age shows that;
 - serves the relayed operations and protocol extensions the installation hosts (`operations`, `extensions`; see [OPERATIONS.md](OPERATIONS.md));
 - attaches data-stream families (such as `eventStreams` or custom families via `attachDataStreams`; see [EVENTS.md](EVENTS.md));
 - serves the installation's own web viewer through the server (below);

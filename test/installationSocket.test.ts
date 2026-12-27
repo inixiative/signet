@@ -102,6 +102,7 @@ afterAll(() => server.stop(true));
 
 test('proves its key, takes snapshots, polls while down and stops when revoked', async () => {
   const snapshots: InstallationSnapshot[] = [];
+  const checkIn = { at: '2026-12-27T12:00:00.000Z', doing: 'answering a question' };
   let revoked = false;
   const socket = new InstallationSocket({
     url,
@@ -114,12 +115,14 @@ test('proves its key, takes snapshots, polls while down and stops when revoked',
     pollMs: 10_000,
     pingMs: 30,
     sessionCount: () => 2,
+    checkIn: () => checkIn,
   });
   socket.start();
   await waitFor(() => snapshots.length === 1);
   expect(snapshots[0]!.signets).toEqual([signet]);
   expect(socket.connected).toBe(true);
   await waitFor(() => frames.some((frame) => frame.action === 'ping' && frame.sessionCount === 2));
+  expect(frames.find((frame) => frame.action === 'ping')).toMatchObject({ checkIn });
   socket.start();
   expect(sockets.size).toBe(1);
 

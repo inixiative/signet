@@ -86,4 +86,5 @@ both sides hold. `InstallationSocket.serveViewer(serving)` is the owner's switch
 | Verb | Name | What it does |
 | --- | --- | --- |
 | noun (origin) | `authorizingServerOrigin` | Validate and return an authorizing server's origin: HTTPS, or HTTP on `localhost`, `127.0.0.1`, or `[::1]`, with no path, query, hash, or credentials. |
+| make | `makeCheckIn` | Return the function a hosted service calls each time its work moves; it reports a `CheckIn` (`checkInSchema`). |
 | bootstrap | `bootstrapInfrastructureResource` | Enroll a server with its installation key and a single-use bootstrap token. |
