@@ -12,6 +12,12 @@ test('reports when the work moved and what it was doing', () => {
   expect(checkInSchema.parse(reports[0])).toEqual(reports[0]!);
 });
 
+test('what it was doing is a short label', () => {
+  const at = '2026-12-27T12:00:00.000Z';
+  expect(checkInSchema.safeParse({ at, doing: 'a'.repeat(120) }).success).toBe(true);
+  expect(checkInSchema.safeParse({ at, doing: 'a'.repeat(121) }).success).toBe(false);
+});
+
 test('a stream reports once a second, and new work at once', () => {
   const reports: CheckIn[] = [];
   const checkIn = makeCheckIn((report) => reports.push(report));
