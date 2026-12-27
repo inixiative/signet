@@ -2,6 +2,10 @@ This file starts at 0.17.0. Earlier releases are described in their pull request
 terms `posts`, `act` and `agent`, #33) and 0.16.0 (a hosted request carries its requester's
 audience, #35).
 
+## 0.38.5 — A check-in's `doing` is a short label
+
+- **`checkInSchema` refuses a `doing` over 120 characters,** the length other labels here have. A server keeps the check-in it receives, so without a limit a host could make it store as much as one message can carry.
+
 ## 0.38.4 — A service says when its work last moved
 
 - **`InstallationSocket` takes `checkIn`, and sends it on each ping.** The ping is a timer, so it goes on when a service is alive but stuck. The check-in's age shows the difference. A server that doesn't know the field ignores it.

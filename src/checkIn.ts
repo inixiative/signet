@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /** What a hosted service last did, and when. */
-export const checkInSchema = z.object({ at: z.iso.datetime(), doing: z.string().min(1) });
+export const checkInSchema = z.object({ at: z.iso.datetime(), doing: z.string().min(1).max(120) });
 export type CheckIn = z.infer<typeof checkInSchema>;
 
 /** Returns the function a service calls each time its work moves, never from a timer: a stuck service must fall silent. */
